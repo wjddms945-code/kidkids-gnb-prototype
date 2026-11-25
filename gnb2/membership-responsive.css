@@ -1,0 +1,698 @@
+/* 멤버십전용관 단일 HTML 모바일 대응 — Desktop(769px+) 원형 유지 */
+#sec-theme .mk-art-autoplay {
+  margin-inline-start: auto;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 8px;
+  background: rgba(255,255,255,.05);
+  color: #d8d8e1;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (min-width: 901px) {
+  #sec-theme .mk-art-gallery-five > .mk2-gcell {
+    flex-basis: calc((100% - 48px) / 4.2);
+  }
+}
+
+@media (max-width: 768px) {
+  html,
+  body {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0 !important;
+    overflow-x: hidden;
+  }
+
+  body {
+    display: block !important;
+  }
+
+  body > div,
+  x-dc,
+  x-dc > div,
+  main,
+  main > div,
+  section {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  img,
+  video,
+  svg,
+  canvas {
+    max-width: 100%;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  span,
+  a,
+  button {
+    overflow-wrap: break-word;
+  }
+
+  /* 공통 헤더: 좁은 화면에서는 로고와 회원 동작을 두 줄로 배치 */
+  .kkm-site-header {
+    padding: 10px 16px 12px !important;
+    align-items: flex-start !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .kkm-site-header > div:first-child {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .kkm-site-header > div:first-child > span {
+    display: none !important;
+  }
+
+  .kkm-site-header > div:last-child {
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-end;
+    gap: 8px !important;
+    flex-wrap: wrap;
+  }
+
+  .kkm-site-header button,
+  .kkm-site-header a {
+    min-height: 44px;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+
+  /* 멤버십 히어로: 첫 화면 안에서 텍스트와 이미지를 함께 확인 */
+  .kkm-hub-hero {
+    height: 352px !important;
+    min-height: 0 !important;
+    max-height: 352px !important;
+    padding: 18px 16px 174px !important;
+    align-items: flex-start !important;
+  }
+
+  .kkm-hub-hero__visual {
+    top: auto !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 166px !important;
+    max-height: 166px !important;
+    overflow: hidden !important;
+    opacity: .86 !important;
+  }
+
+  .kkm-hub-hero__visual > div:first-child {
+    gap: 6px !important;
+    padding: 8px 12px !important;
+    transform: rotate(-3deg) scale(1.04) !important;
+  }
+
+  .kkm-hub-hero__copy {
+    width: 100%;
+    max-width: none !important;
+  }
+
+  .kkm-hub-hero h1 {
+    max-width: 540px;
+    font-size: clamp(28px, 7.8vw, 34px) !important;
+    line-height: 1.12 !important;
+    text-wrap: pretty !important;
+  }
+
+  .kkm-hub-hero p {
+    max-width: 520px !important;
+    margin-top: 9px !important;
+    font-size: 13.5px !important;
+    line-height: 1.42 !important;
+  }
+
+  .kkm-hub-hero__copy > span:first-child {
+    margin-bottom: 9px !important;
+    padding: 5px 10px !important;
+    font-size: 10px !important;
+  }
+
+  .kkm-hub-hero h1 br,
+  .kkm-hub-hero p br {
+    display: block;
+  }
+
+  /* 상단 섹션 메뉴 */
+  .kkm-hub-nav-shell {
+    top: 104px !important;
+  }
+
+  #mk-hubnav {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    gap: 8px !important;
+    padding: 10px 16px 11px !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    flex-wrap: nowrap !important;
+    white-space: nowrap;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 16px;
+  }
+
+  #mk-hubnav::-webkit-scrollbar {
+    display: none;
+  }
+
+  #mk-hubnav .mk-navchip {
+    flex: 0 0 auto !important;
+    min-height: 44px;
+    padding: 0 17px !important;
+    white-space: nowrap;
+  }
+
+  /* 섹션 공통 여백과 제목 */
+  .kkm-hub-content {
+    padding-top: 34px !important;
+    padding-bottom: 64px !important;
+  }
+
+  .mk2 {
+    width: 100%;
+    padding-right: 16px !important;
+    padding-left: 16px !important;
+    margin-bottom: 72px !important;
+  }
+
+  .mk2-head {
+    display: block !important;
+    margin-bottom: 20px !important;
+  }
+
+  .mk2-head h2,
+  #sec-ranking h2 {
+    font-size: 22px !important;
+    line-height: 1.32;
+  }
+
+  .mk2-head .note {
+    display: block;
+    margin-top: 7px;
+    font-size: 12.5px !important;
+    line-height: 1.45;
+  }
+
+  /* 랭킹: 큰 순위와 카드 크기를 유지한 스와이프형 */
+  #sec-ranking {
+    margin-bottom: 72px !important;
+  }
+
+  #sec-ranking h2 {
+    margin-bottom: 20px !important;
+    padding-right: 16px !important;
+    padding-left: 16px !important;
+  }
+
+  #sec-ranking > .mk-row {
+    display: flex !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    gap: 14px !important;
+    padding: 8px 16px 18px !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    flex-wrap: nowrap !important;
+    scroll-padding-inline: 16px;
+    scroll-snap-type: x proximity !important;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
+  }
+
+  #sec-ranking > .mk-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .rk-card > span {
+    font-size: 76px !important;
+  }
+
+  .rk-card > div[data-mkt] {
+    width: 140px !important;
+  }
+
+  #sec-ranking .rk-card {
+    flex: 0 0 auto !important;
+    scroll-snap-align: start;
+  }
+
+  /* 가을 자연: Masonry 감성을 유지한 2열 */
+  .mk2-masonry {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .mk2-mcol {
+    gap: 10px !important;
+  }
+
+  .mk2-mcell .mcap {
+    padding: 20px 9px 9px !important;
+    font-size: 11px !important;
+  }
+
+  /* 행사: 대표 카드 다음에 관련 콘텐츠 2열 */
+  .mk2-bundle {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 18px !important;
+  }
+
+  .mk2-feature {
+    min-height: 242px !important;
+    padding: 22px !important;
+  }
+
+  .mk2-feature h3 {
+    font-size: 21px !important;
+  }
+
+  .mk2-feature .cta,
+  .mk2-themefeature .cta {
+    min-height: 44px;
+  }
+
+  .mk2-bundle .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+
+  .mk2-mini {
+    min-width: 0;
+  }
+
+  .mk2-mini .t {
+    font-size: 13px !important;
+  }
+
+  /* 프로그램 메뉴: 아이콘 크기를 유지한 가로 스와이프 */
+  .mk2-shortrow {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    gap: 12px !important;
+    padding: 8px 16px 22px 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    flex-wrap: nowrap !important;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 0 16px;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
+  }
+
+  .mk2-shortrow::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mk2-short {
+    flex: 0 0 74px !important;
+    width: 74px !important;
+    scroll-snap-align: start;
+  }
+
+  .mk2-short .sicon {
+    width: 68px !important;
+    height: 68px !important;
+    font-size: 30px !important;
+  }
+
+  .mk2-short .slabel {
+    max-width: 74px !important;
+    font-size: 12.5px !important;
+  }
+
+  /* OTT형 갤러리: 카드 폭을 보존하고 손가락 스와이프 */
+  .mk2-gallery {
+    display: flex !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    gap: 12px !important;
+    padding: 0 16px 12px 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    flex-wrap: nowrap !important;
+    scroll-snap-type: x proximity !important;
+    scroll-padding-inline: 0 16px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
+  }
+
+  .mk2-gallery::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mk2-gcell {
+    flex: 0 0 min(43vw, 178px) !important;
+    scroll-snap-align: start;
+  }
+
+  #sec-theme .mk-art-autoplay {
+    margin: 8px 0 0;
+    min-height: 44px;
+  }
+
+  /* 바깥놀이: PC 4열을 모바일 2열로 */
+  .mk2-finale {
+    padding: 18px !important;
+  }
+
+  .mk2-ideas {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .mk2-idea {
+    min-width: 0;
+    padding: 15px !important;
+  }
+
+  .mk2-idea h4 {
+    font-size: 15px !important;
+    line-height: 1.35;
+  }
+
+  .mk2-idea p {
+    font-size: 11.5px !important;
+  }
+
+  /* 이달의 놀이: 테마 배너 위, 관련 콘텐츠 아래 */
+  .mk2-themerow {
+    height: auto !important;
+    flex-direction: column !important;
+    gap: 14px !important;
+  }
+
+  .mk2-themefeature {
+    width: 100%;
+    min-height: 228px;
+    flex: 0 0 auto !important;
+    padding: 22px !important;
+  }
+
+  .mk2-themefeature h3 {
+    font-size: 20px !important;
+  }
+
+  .mk2-themeroll {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0 !important;
+    height: 224px;
+    flex: 0 0 auto !important;
+    gap: 10px !important;
+    padding: 0 16px 0 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    flex-wrap: nowrap !important;
+    scroll-snap-type: x proximity !important;
+    scroll-padding-inline: 0 16px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
+  }
+
+  .mk2-themeroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mk2-themeroll .tcard {
+    width: 158px;
+    height: 100% !important;
+    aspect-ratio: auto !important;
+    scroll-snap-align: start;
+  }
+
+  /* 교육부 추천: 모바일 1열 목록 */
+  .mk2-infobanner {
+    min-height: 160px;
+    margin-bottom: 24px !important;
+    padding: 22px !important;
+  }
+
+  .mk2-infolist {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-flow: row !important;
+    grid-template-rows: none !important;
+    gap: 10px !important;
+  }
+
+  .mk2-irow {
+    min-height: 78px;
+    padding: 10px 12px !important;
+    gap: 10px !important;
+    flex-wrap: nowrap !important;
+  }
+
+  .mk2-irow .inum {
+    width: 28px !important;
+    font-size: 17px !important;
+  }
+
+  .mk2-irow .iicon {
+    width: 54px !important;
+    height: 54px !important;
+  }
+
+  .mk2-irow .ititle {
+    font-size: 15px !important;
+    line-height: 1.35;
+  }
+
+  /* 하단 프로모션: 문구와 CTA를 세로 정렬 */
+  .kkm-bottom-promo__panel {
+    padding: 28px 22px !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 22px !important;
+  }
+
+  [data-fall-promo-link] {
+    width: 100%;
+    min-height: 48px;
+    justify-content: center;
+    padding: 0 18px !important;
+    white-space: normal !important;
+    text-align: center;
+  }
+
+  /* 공통 푸터: 회사 정보 세로화, 인증 로고 스와이프 */
+  .kkm-footer__inner {
+    width: calc(100% - 32px) !important;
+    max-width: none !important;
+  }
+
+  .kkm-footer__links {
+    min-height: 0 !important;
+    padding: 13px 0 !important;
+    align-items: flex-start !important;
+    row-gap: 2px !important;
+  }
+
+  .kkm-footer__link {
+    min-height: 36px;
+    padding: 11px 10px !important;
+    line-height: 1.2 !important;
+  }
+
+  .kkm-footer__link:first-child {
+    padding-left: 0 !important;
+  }
+
+  .kkm-footer__middle {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 24px !important;
+    padding: 24px 0 !important;
+  }
+
+  .kkm-footer__company p,
+  .kkm-footer__company p span {
+    display: block !important;
+  }
+
+  .kkm-footer__company p {
+    margin-bottom: 7px !important;
+    line-height: 1.55 !important;
+  }
+
+  .kkm-footer__company p span {
+    margin-bottom: 4px;
+  }
+
+  .kkm-footer__company p span + span::before {
+    display: none !important;
+  }
+
+  .kkm-footer__utility {
+    width: 100%;
+    max-width: none !important;
+  }
+
+  .kkm-footer__family button {
+    min-height: 44px;
+  }
+
+  .kkm-footer__socials {
+    gap: 20px !important;
+  }
+
+  .kkm-footer__socials a {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .kkm-footer__awards {
+    width: calc(100% + 16px);
+    display: flex !important;
+    gap: 8px !important;
+    padding: 16px 16px 20px 0 !important;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kkm-footer__awards::-webkit-scrollbar {
+    display: none;
+  }
+
+  .kkm-footer__award {
+    width: 148px;
+    height: 54px !important;
+    flex: 0 0 148px;
+    scroll-snap-align: start;
+  }
+
+  /* 프로토타입 상태 전환 UI도 화면 밖으로 밀리지 않게 처리 */
+  .kkm-dev-switcher {
+    right: 16px !important;
+    bottom: 10px !important;
+    left: 16px !important;
+    max-width: calc(100% - 32px) !important;
+    padding-left: 12px !important;
+    overflow-x: auto;
+    transform: none !important;
+    scrollbar-width: none;
+  }
+
+  .kkm-dev-switcher::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (max-width: 430px) {
+  .kkm-member-status {
+    display: none !important;
+  }
+
+  .kkm-site-header > div:last-child {
+    gap: 6px !important;
+  }
+
+  .kkm-site-header button,
+  .kkm-site-header a {
+    padding-right: 10px !important;
+    padding-left: 10px !important;
+  }
+
+  .kkm-hub-hero {
+    height: 344px !important;
+    min-height: 0 !important;
+    max-height: 344px !important;
+    padding: 16px 16px 168px !important;
+  }
+
+  .kkm-hub-hero__visual {
+    height: 160px !important;
+    max-height: 160px !important;
+  }
+
+  .kkm-hub-hero h1 {
+    font-size: clamp(27px, 7.6vw, 31px) !important;
+  }
+
+  .mk2-feature {
+    min-height: 220px !important;
+  }
+
+  .mk2-feature .cta,
+  .mk2-themefeature .cta {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .mk2-ideas {
+    gap: 8px !important;
+  }
+
+  .mk2-idea {
+    padding: 13px !important;
+  }
+
+  .mk2-idea p {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .mk2-themeroll {
+    height: 214px;
+  }
+
+  .mk2-themeroll .tcard {
+    width: 150px;
+  }
+}
+
+@media (max-width: 768px) and (hover: none) {
+  .mk-ix:hover,
+  .mk2-mini:hover,
+  .rk-card:hover,
+  .mk2-short:hover,
+  .mk2-gcell:hover,
+  .mk2-idea:hover,
+  .mk2-themeroll .tcard:hover {
+    transform: none !important;
+  }
+
+  .mk-hov,
+  .rk-reveal {
+    display: none !important;
+  }
+}

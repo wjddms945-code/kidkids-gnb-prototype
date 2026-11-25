@@ -11,6 +11,7 @@
   const $ = selector => document.querySelector(selector);
   const $$ = selector => Array.from(document.querySelectorAll(selector));
   const clone = value => JSON.parse(JSON.stringify(value));
+  const guestService = window.MembershipGuestSettings;
 
   const layoutThemes = [
     { id: "popular-ranking", label: "인기 순위형", description: "큰 순위 숫자와 가로 영상 카드", cards: 6 },
@@ -375,10 +376,14 @@
         promotion: normalizePromotion(basePageSettings.promotion, "2026-10")
       },
       sections: discoveredSections,
+      guest: guestService.normalize(savedCommon.guest),
       modifiedAt: commonModifiedAt,
       modifiedBy: savedCommon.modifiedBy || referenceMonth.modifiedBy || USER_NAME,
       history: Array.isArray(savedCommon.history) ? savedCommon.history : []
     };
+    // Front 노출 요약은 편집 중인 공통 설정이 아니라 마지막으로
+    // "공통 설정 적용"한 스냅샷을 기준으로 계산한다.
+    normalized.appliedCommonSettings = clone(normalized.appliedCommonSettings || normalized.commonSettings);
     syncAllMonthsToCommonStructure(normalized);
   }
 
@@ -460,7 +465,10 @@
   }
 
   let state = loadState();
-  let currentMonthKey = state.months["2026-10"] ? "2026-10" : Object.keys(state.months).sort().at(-1);
+  const calendarParts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit" })
+    .formatToParts(new Date()).reduce((acc, part) => { acc[part.type] = part.value; return acc; }, {});
+  const calendarMonthKey = `${calendarParts.year}-${calendarParts.month}`;
+  let currentMonthKey = state.months[calendarMonthKey] ? calendarMonthKey : Object.keys(state.months).sort().at(-1);
   let currentSectionId = state.months[currentMonthKey].sections[0].id;
   let dirty = false;
   let dragItemId = null;
@@ -468,6 +476,7 @@
   let contentSourceMode = "clip";
   let urlThumbnailData = "";
   let contentDestination = "section";
+  let guestClipEdit = null;
   let clipSearchResults = [];
   let selectedClipIds = new Set();
   let clipFilterCatalog = null;
@@ -477,7 +486,8 @@
   let recommendations = [];
   let selectedRecommendationIds = new Set();
   let sectionSettingsDraft = [];
-  let currentAdminView = "main";
+  let currentAdminView = "home";
+  let homeDashboardYear = Number(calendarParts.year || currentMonthKey.slice(0, 4));
   let activeMainPanelId = "mainHeroSettings";
   let heroManagerMode = "list";
   let heroEditorIsNew = false;
@@ -505,6 +515,13 @@
     return groups.find(theme => theme.id === activeThemeId) || groups[0] || null;
   }
   function destinationItems() {
+    if (contentDestination === "guest") {
+      const { items, replacements } = commonSettings().guest;
+      return [
+        ...items.filter((_, index) => guestClipEdit?.kind !== "pinned" || guestClipEdit.index !== index),
+        ...replacements.filter((_, index) => guestClipEdit?.kind !== "replacement" || guestClipEdit.index !== index).map(entry => entry.item)
+      ];
+    }
     return contentDestination === "theme" ? (currentTheme()?.items || []) : currentSection().items;
   }
   function touchTheme(theme = currentTheme()) {
@@ -542,15 +559,21 @@
   }
 
   function saveStateToStorage() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-    catch (error) { console.warn("로컬 저장에 실패했습니다.", error); }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (error) {
+      console.warn("로컬 저장에 실패했습니다.", error);
+      return false;
+    }
   }
 
   function inferHistoryArea(action) {
-    if (/히어로/.test(action)) return { key: "hero", label: "메인관리 > 히어로 배너" };
-    if (/카테고리|섹션|레이아웃|대표 카드/.test(action)) return { key: "category", label: "메인관리 > 카테고리·섹션" };
-    if (/프로그램/.test(action)) return { key: "program", label: "메인관리 > 프로그램 메뉴" };
-    if (/프로모션|하단 배너/.test(action)) return { key: "promotion", label: "메인관리 > 하단 프로모션" };
+    if (/^비회원/.test(action)) return { key: "guest", label: "공통 설정 > 비회원 화면" };
+    if (/히어로/.test(action)) return { key: "hero", label: "공통 설정 > 히어로 배너" };
+    if (/카테고리|섹션|레이아웃|대표 카드/.test(action)) return { key: "category", label: "공통 설정 > 카테고리·섹션" };
+    if (/프로그램/.test(action)) return { key: "program", label: "공통 설정 > 프로그램 메뉴" };
+    if (/프로모션|하단 배너/.test(action)) return { key: "promotion", label: "공통 설정 > 하단 프로모션" };
     if (/발행/.test(action)) return { key: "publish", label: "발행 관리" };
     return { key: "content", label: "콘텐츠 편성관리" };
   }
@@ -686,6 +709,158 @@
     badge.textContent = published ? "발행중" : "임시저장";
   }
 
+  function monthStatusMeta(month) {
+    if (!month) return { key: "missing", label: "미생성" };
+    return month.status === "published"
+      ? { key: "published", label: "발행" }
+      : { key: "draft", label: "임시저장" };
+  }
+
+  function sectionContentCount(section) {
+    const direct = section?.items?.length || 0;
+    const grouped = (section?.themeGroups || []).reduce((sum, theme) => sum + (theme.items?.length || 0), 0);
+    return direct + grouped;
+  }
+
+  function monthDashboardSummary(month) {
+    const visibleSections = (month?.sections || []).filter(section => section.visible !== false);
+    return {
+      contentCount: (month?.sections || []).reduce((sum, section) => sum + sectionContentCount(section), 0),
+      visibleCount: visibleSections.length,
+      filledCount: visibleSections.filter(section => sectionContentCount(section) > 0).length
+    };
+  }
+
+  function homeTodoItems(monthKey) {
+    const month = state.months[monthKey];
+    const appliedCommon = state.appliedCommonSettings || commonSettings();
+    const pageSettings = appliedCommon.pageSettings || commonPageSettings();
+    const items = [];
+    const push = (priority, title, description, view, panel = "", targetMonth = "") => items.push({ priority, title, description, view, panel, targetMonth });
+    const visibleHeroes = (pageSettings.heroBanners || []).filter(banner => banner.visible !== false);
+    const imageMissing = visibleHeroes.filter(banner => !banner.image).length;
+    if (!visibleHeroes.length) push(1, "노출 중인 히어로 배너가 없습니다.", "Front 상단에 노출할 배너를 확인해주세요.", "main", "mainHeroSettings");
+    if (imageMissing) push(1, "이미지가 등록되지 않은 배너가 있습니다.", `노출 ON 배너 ${imageMissing}개의 이미지를 등록해주세요.`, "main", "mainHeroSettings");
+    if (month) {
+      const emptyVisibleSections = (month.sections || []).filter(section => section.visible !== false && sectionContentCount(section) === 0);
+      if (emptyVisibleSections.length) push(1, "콘텐츠가 없는 노출 섹션이 있습니다.", `${emptyVisibleSections.length}개 섹션의 편성 콘텐츠를 확인해주세요.`, "content", emptyVisibleSections[0].id, monthKey);
+      if (month.status !== "published") push(2, "발행되지 않은 편성이 있습니다.", `${formatMonth(monthKey)} 편성이 임시저장 상태입니다.`, "content", "", monthKey);
+    }
+    const nextKey = monthOffset(monthKey, 1);
+    if (!state.months[nextKey]) push(2, "다음 달 편성을 준비해주세요.", `${formatMonth(nextKey)} 편성이 아직 생성되지 않았습니다.`, "content", "", nextKey);
+    if (pageSettings.promotion?.common?.visible === false) push(3, "하단 프로모션이 현재 노출되지 않고 있습니다.", "필요한 경우 공통 설정에서 노출 상태를 변경해주세요.", "main", "promotionSettings");
+    return items.sort((a, b) => a.priority - b.priority).slice(0, 4);
+  }
+
+  function navigateFromHome(view, panel = "", targetMonth = "") {
+    if (view === "history") { openHistoryView(); return; }
+    historyViewOpen = false;
+    if (view === "content" && targetMonth) {
+      if (state.months[targetMonth]) {
+        currentMonthKey = targetMonth;
+        currentSectionId = state.months[targetMonth].sections[0].id;
+      } else {
+        toast(`${formatMonth(targetMonth)} 편성은 아직 생성되지 않았습니다. 신규 월 편성을 생성해주세요.`, "error");
+      }
+    }
+    if (view === "main" && mainPanelMeta[panel]) {
+      activeMainPanelId = panel;
+      heroManagerMode = "list";
+      heroEditorIsNew = false;
+    }
+    if (view === "content") {
+      contentDestination = "section";
+      if (panel && (state.months[currentMonthKey]?.sections || []).some(section => section.id === panel)) currentSectionId = panel;
+    }
+    currentAdminView = view;
+    activeThemeId = null;
+    renderAll();
+    if (view === "stats" && panel) {
+      window.setTimeout(() => {
+        $$('[data-stats-anchor]').forEach(item => item.classList.toggle("active", item.dataset.statsAnchor === panel));
+        document.getElementById(panel)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 0);
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function renderHomeDashboard() {
+    if (currentAdminView !== "home" || historyViewOpen) return;
+    const monthKey = calendarMonthKey;
+    const month = state.months[monthKey];
+    const summary = monthDashboardSummary(month);
+    const status = monthStatusMeta(month);
+    $("#homeCurrentMonth").textContent = formatMonth(monthKey);
+    $("#homeCurrentStatus").className = `home-status-chip ${status.key}`;
+    $("#homeCurrentStatus").textContent = status.label;
+    $("#homeLastModified").textContent = month?.modifiedAt || "-";
+    $("#homeLastModifiedBy").textContent = month?.modifiedBy ? `수정자 ${month.modifiedBy}` : "수정 이력 없음";
+    $("#homeCurrentContentCount").textContent = `${summary.contentCount}개`;
+
+    const todoItems = homeTodoItems(monthKey);
+    $("#homeTodoList").innerHTML = todoItems.length ? todoItems.map(item => `
+      <div class="home-todo-item ${item.priority === 1 ? "critical" : item.priority === 3 ? "info" : ""}">
+        <span class="home-todo-icon">${item.priority === 1 ? "!" : item.priority === 2 ? "↗" : "i"}</span>
+        <div class="home-todo-copy"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.description)}</span></div>
+        <button class="btn small" type="button" data-home-view="${item.view}" data-home-panel="${item.panel}" data-home-month="${item.targetMonth}">확인</button>
+      </div>`).join("") : '<div class="home-todo-empty">현재 확인이 필요한 운영 항목이 없습니다.</div>';
+
+    $("#homeDashboardYear").textContent = String(homeDashboardYear);
+    $("#homeMonthGrid").innerHTML = Array.from({ length: 12 }, (_, index) => {
+      const key = `${homeDashboardYear}-${String(index + 1).padStart(2, "0")}`;
+      const target = state.months[key];
+      const meta = monthStatusMeta(target);
+      const targetSummary = monthDashboardSummary(target);
+      return `<button class="home-month-item${key === calendarMonthKey ? " current" : ""}" type="button" data-home-month-card="${key}">
+        <strong>${index + 1}월</strong><span class="home-month-status ${meta.key}">${meta.label}</span>
+        <span class="home-month-meta"><span>콘텐츠 ${targetSummary.contentCount}개</span><span>섹션 ${targetSummary.filledCount}/${targetSummary.visibleCount}</span></span>
+      </button>`;
+    }).join("");
+
+    const stats = window.MEMBERSHIP_STATS_PROTOTYPE?.homeSummary;
+    const conversionItems = stats?.conversion || [
+      { key: "cta", label: "멤버십 CTA 클릭수", value: null, pending: true },
+      { key: "checkout", label: "결제 페이지 이동수", value: null, pending: true },
+      { key: "purchase", label: "멤버십 구매 완료수", value: null, pending: true },
+      { key: "conversion", label: "방문 대비 구매 전환율", value: null, pending: true }
+    ];
+    $("#homeStatsDataBadge").textContent = stats?.isSample ? "샘플 데이터" : "데이터 연결 전";
+    $("#homeConversionGrid").innerHTML = conversionItems.map(item => {
+      const formatted = item.pending || item.value == null
+        ? "데이터 연결 전"
+        : item.key === "conversion" ? `${Number(item.value).toFixed(1)}%` : `${Number(item.value).toLocaleString("ko-KR")}${item.unit || ""}`;
+      const compare = item.pending ? "결제 데이터 연동 후 제공" : (item.changeLabel || "이전 기간 비교 데이터 없음");
+      return `<div class="home-conversion-item${item.pending ? " pending" : ""}"><span>${escapeHtml(item.label)}</span><strong>${formatted}</strong><em>${escapeHtml(compare)}</em></div>`;
+    }).join("");
+
+    const popularItems = (stats?.popular || []).slice(0, 5);
+    $("#homePopularList").innerHTML = popularItems.length ? popularItems.map((item, index) => {
+      const ctr = item.impressions ? `${(item.clicks / item.impressions * 100).toFixed(1)}%` : "-";
+      return `<div class="home-popular-row">
+        <strong class="home-popular-rank${index < 3 ? " top" : ""}">${String(index + 1).padStart(2, "0")}</strong>
+        <img src="${escapeHtml(item.image || "")}" alt="" />
+        <div class="home-popular-copy"><strong title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</strong><span>${escapeHtml(item.type || "-")}</span></div>
+        <dl class="home-popular-metrics"><div><dt>클릭</dt><dd>${Number(item.clicks || 0).toLocaleString("ko-KR")}</dd></div><div><dt>이용</dt><dd>${Number(item.uses || 0).toLocaleString("ko-KR")}</dd></div><div><dt>CTR</dt><dd>${ctr}</dd></div></dl>
+      </div>`;
+    }).join("") : '<div class="home-popular-empty">통계 데이터 연결 후 인기 콘텐츠를 표시합니다.</div>';
+
+    const recentHistory = allHistoryEntries().slice(0, 5);
+    $("#homeRecentHistory").innerHTML = recentHistory.length ? recentHistory.map(item => `
+      <div class="home-history-row"><strong title="${escapeHtml(item.action)}">${escapeHtml(item.action)}</strong><span><time>${escapeHtml(item.at)}</time><em>${escapeHtml(item.by)}</em></span></div>`).join("")
+      : '<div class="home-history-empty">최근 변경 이력이 없습니다.</div>';
+
+    $$('[data-home-view]').forEach(button => button.addEventListener("click", () => navigateFromHome(button.dataset.homeView, button.dataset.homePanel, button.dataset.homeMonth)));
+    $$('[data-home-month-card]').forEach(button => button.addEventListener("click", () => {
+      const key = button.dataset.homeMonthCard;
+      if (!state.months[key]) {
+        toast(`${formatMonth(key)} 편성은 아직 생성되지 않았습니다. 콘텐츠 편성관리에서 신규 월 편성을 생성해주세요.`, "error");
+        return;
+      }
+      navigateFromHome("content", "", key);
+    }));
+  }
+
   function renderSections() {
     const month = currentMonth();
     $("#sectionTotal").textContent = `${month.sections.length}개`;
@@ -732,16 +907,97 @@
     mainHeroSettings: { title: "히어로 배너", description: "등록된 히어로 배너의 순서와 노출 상태를 관리합니다." },
     sectionLayoutSettings: { title: "카테고리·섹션", description: "상단 카테고리와 연결 섹션, 레이아웃을 관리합니다." },
     programMenuSettings: { title: "프로그램 메뉴", description: "프로그램 바로가기 메뉴와 노출 순서를 관리합니다." },
-    promotionSettings: { title: "하단 프로모션", description: "하단 프로모션 유형과 이미지, URL, 노출 상태를 관리합니다." }
+    promotionSettings: { title: "하단 프로모션", description: "하단 프로모션 유형과 이미지, URL, 노출 상태를 관리합니다." },
+    guestSettings: { title: "비회원 화면", description: "비회원에게 보여줄 콘텐츠 미리보기와 자주 묻는 질문을 관리합니다." }
   };
+
+  function guestItemActions(index, length, list, label) {
+    return `<div class="guest-row-actions">
+      <button class="btn small" type="button" data-guest-list="${list}" data-index="${index}" data-change="up" aria-label="${label} 위로 이동" ${index === 0 ? "disabled" : ""}>↑</button>
+      <button class="btn small" type="button" data-guest-list="${list}" data-index="${index}" data-change="down" aria-label="${label} 아래로 이동" ${index === length - 1 ? "disabled" : ""}>↓</button>
+      <button class="btn small danger" type="button" data-guest-list="${list}" data-index="${index}" data-change="remove" aria-label="${label} 삭제">삭제</button>
+    </div>`;
+  }
+
+  function renderGuestSettings() {
+    const guest = commonSettings().guest;
+    const rows = guestService.composeCards(guest, guestService.readApplied(state).latest);
+    $("#guestAddClipBtn").disabled = guest.items.length + guest.replacements.length >= guestService.cardLimit;
+    $("#guestClipList").innerHTML = rows.map(({ item, kind, index }, position) => {
+      const thumb = guestService.imageUrl(item.thumbnail);
+      const editLabel = kind === "pinned" ? "고정" : kind === "replacement" ? "교체됨" : "자동";
+      const editButton = `<button class="btn small" type="button" data-guest-edit="${position}">교체</button>`;
+      const reset = kind === "replacement"
+        ? `<button class="btn small" type="button" data-guest-list="replacements" data-index="${index}" data-change="remove">자동으로 복원</button>`
+        : "";
+      return `<div class="guest-clip-row">
+        <span>${position + 1}</span>
+        ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" />` : '<span class="guest-thumb-placeholder"></span>'}
+        <div><strong>${escapeHtml(item.displayTitle || item.title)}</strong><small>${editLabel} · 클립 ID ${escapeHtml(item.id)}</small></div>
+        <div class="guest-row-actions">${editButton}${reset}
+          ${kind === "pinned" ? guestItemActions(index, guest.items.length, "items", `${position + 1}번 콘텐츠`) : ""}
+        </div>
+      </div>`;
+    }).join("") || '<p class="guest-empty">발행된 대상 콘텐츠가 없어 비회원 화면에는 기본 예시가 표시됩니다. 클립을 직접 추가할 수 있습니다.</p>';
+    $$("[data-guest-edit]").forEach(button => button.addEventListener("click", () => {
+      const row = rows[Number(button.dataset.guestEdit)];
+      openContentDrawer("guest", row);
+    }));
+    $("#guestFaqList").innerHTML = guest.faqs.map((faq, index) => `<div class="guest-faq-row" data-guest-faq="${index}">
+      <div class="guest-faq-controls">
+        <strong>질문 ${index + 1}</strong>
+        <label class="guest-faq-visibility"><input type="checkbox" data-faq-field="visible" ${faq.visible ? "checked" : ""} /> 노출</label>
+        ${guestItemActions(index, guest.faqs.length, "faqs", `${index + 1}번 질문`)}
+      </div>
+      <label class="field"><span>질문</span><input class="input" data-faq-field="q" value="${escapeHtml(faq.q)}" /></label>
+      <label class="field"><span>답변</span><textarea class="input" rows="3" data-faq-field="a">${escapeHtml(faq.a)}</textarea></label>
+    </div>`).join("") || '<p class="guest-empty">등록한 질문이 없습니다.</p>';
+  }
+
+  function bindGuestSettings() {
+    $("#guestSettings").addEventListener("change", event => {
+      const input = event.target;
+      const field = input.dataset.faqField;
+      if (!field) return;
+      const faq = commonSettings().guest.faqs[Number(input.closest("[data-guest-faq]").dataset.guestFaq)];
+      const value = field === "visible" ? input.checked : input.value.trim();
+      if (faq[field] === value) return;
+      faq[field] = value;
+      setDirty(field === "visible" ? "비회원 자주 묻는 질문 노출 변경" : "비회원 자주 묻는 질문 수정");
+    });
+    $("#guestSettings").addEventListener("click", event => {
+      const button = event.target.closest("[data-guest-list]");
+      if (!button) return;
+      const { guestList, change } = button.dataset;
+      const index = Number(button.dataset.index);
+      const list = commonSettings().guest[guestList];
+      const label = guestList === "faqs" ? "자주 묻는 질문" : "콘텐츠";
+      if (change === "remove") list.splice(index, 1);
+      else {
+        const target = index + (change === "up" ? -1 : 1);
+        [list[index], list[target]] = [list[target], list[index]];
+      }
+      const action = guestList === "replacements" ? "자동 노출 복원" : change === "remove" ? "삭제" : "순서 변경";
+      setDirty(`비회원 ${label} ${action}`);
+      renderGuestSettings();
+    });
+    $("#guestAddFaqBtn").addEventListener("click", () => {
+      commonSettings().guest.faqs.push({ q: "", a: "", visible: true });
+      setDirty("비회원 자주 묻는 질문 추가");
+      renderGuestSettings();
+      $("#guestFaqList .guest-faq-row:last-child input[data-faq-field=q]").focus();
+    });
+    $("#guestAddClipBtn").addEventListener("click", () => openContentDrawer("guest"));
+  }
 
   function renderMainPanel() {
     $$('[data-main-panel]').forEach(panel => { panel.hidden = panel.id !== activeMainPanelId; });
     $$('[data-main-anchor]').forEach(button => button.classList.toggle("active", button.dataset.mainAnchor === activeMainPanelId));
     if (activeMainPanelId === "mainHeroSettings") renderHeroBannerManager();
+    if (activeMainPanelId === "guestSettings") renderGuestSettings();
     const meta = mainPanelMeta[activeMainPanelId] || mainPanelMeta.mainHeroSettings;
     if (currentAdminView === "main" && !historyViewOpen) {
-      $("#operationTitle").textContent = `메인관리 · ${meta.title}`;
+      $("#operationTitle").textContent = `공통 설정 · ${meta.title}`;
       $("#operationDescription").textContent = meta.description;
     }
   }
@@ -757,29 +1013,37 @@
   }
 
   function renderAdminView() {
+    const isHome = currentAdminView === "home";
     const isMain = currentAdminView === "main";
     const isContent = currentAdminView === "content";
     const isStats = currentAdminView === "stats";
     const statsVisible = isStats && !historyViewOpen;
+    $("#homeDashboardView").hidden = historyViewOpen || !isHome;
     $("#mainManagementView").hidden = historyViewOpen || !isMain;
     $("#contentManagementView").hidden = historyViewOpen || !isContent;
     $("#statsManagementView").hidden = historyViewOpen || !isStats;
     $("#historyManagementView").hidden = !historyViewOpen;
-    $("#mainSidebarMenu").hidden = !isMain;
-    $("#contentSidebarMenu").hidden = !isContent;
-    $("#statsSidebarMenu").hidden = !isStats;
-    $("#mainModeTab").classList.toggle("active", isMain);
-    $("#contentModeTab").classList.toggle("active", isContent);
-    $("#statsModeTab").classList.toggle("active", isStats);
+    $("#homeSidebarMenu").hidden = !isHome || historyViewOpen;
+    $("#mainSidebarMenu").hidden = !isMain || historyViewOpen;
+    $("#contentSidebarMenu").hidden = !isContent || historyViewOpen;
+    $("#statsSidebarMenu").hidden = !isStats || historyViewOpen;
+    $("#historySidebarMenu").hidden = !historyViewOpen;
+    $("#homeModeTab").classList.toggle("active", isHome && !historyViewOpen);
+    $("#mainModeTab").classList.toggle("active", isMain && !historyViewOpen);
+    $("#contentModeTab").classList.toggle("active", isContent && !historyViewOpen);
+    $("#statsModeTab").classList.toggle("active", isStats && !historyViewOpen);
+    $("#historyModeTab").classList.toggle("active", historyViewOpen);
     $("#openHistoryBtn").classList.toggle("active", historyViewOpen);
     $$("[data-main-anchor]").forEach(item => item.classList.toggle("history-inactive", historyViewOpen));
     document.body.classList.toggle("stats-mode", statsVisible);
+    document.body.classList.toggle("home-mode", isHome && !historyViewOpen);
+    document.body.classList.toggle("history-mode", historyViewOpen);
     document.body.classList.toggle("main-mode", isMain && !historyViewOpen);
     document.body.classList.toggle("content-mode", isContent && !historyViewOpen);
-    $("#operationTitle").textContent = historyViewOpen ? "멤버십전용관 변경 이력" : isStats ? "멤버십전용관 통계" : isMain ? "멤버십전용관 메인 관리" : "멤버십전용관 콘텐츠 편성 관리";
+    $("#operationTitle").textContent = historyViewOpen ? "멤버십전용관 변경 이력" : isHome ? "멤버십전용관 편성 관리 - 홈" : isStats ? "멤버십전용관 통계" : isMain ? "멤버십전용관 공통 설정" : "멤버십전용관 콘텐츠 편성 관리";
     $("#copyMonthLabel").textContent = "편성 불러오기";
     const scopeBadge = $("#managementScopeBadge");
-    scopeBadge.hidden = historyViewOpen || isStats || isMain;
+    scopeBadge.hidden = historyViewOpen || isStats || isMain || isHome;
     scopeBadge.className = `management-scope-badge ${isMain ? "common" : "monthly"}`;
     scopeBadge.innerHTML = isMain
       ? "<strong>공통 설정</strong><span>연·월과 무관</span>"
@@ -789,10 +1053,15 @@
     const operationDescription = $("#operationDescription");
     if (operationDescription) operationDescription.textContent = historyViewOpen
       ? "최근 운영 변경사항을 기간·영역·유형·관리자 기준으로 조회합니다."
+      : isHome
+      ? "이번 달 콘텐츠 편성·발행 상태와 Front 노출 현황을 한 화면에서 확인합니다."
+      : isStats
+      ? "멤버십전용관의 방문·콘텐츠 성과와 멤버십 전환을 조회합니다."
       : isMain
-      ? "연·월과 무관한 히어로·카테고리·섹션 구조·프로그램 메뉴·하단 프로모션을 관리합니다."
+      ? "연·월과 무관한 히어로·카테고리·섹션 구조·프로그램 메뉴·하단 프로모션·비회원 화면을 관리합니다."
       : "연·월별 섹션 문구와 콘텐츠를 편성하고 다른 월로 복사·발행합니다.";
     if (isMain && !historyViewOpen) renderMainPanel();
+    if (isHome && !historyViewOpen) renderHomeDashboard();
   }
 
   function renderHeroBannerManager() {
@@ -904,7 +1173,7 @@
     $("#layoutPreviewTitle").textContent = theme.label;
     $("#layoutPreviewDescription").textContent = theme.description;
     $("#layoutPreviewStage").className = `layout-preview-stage preview-theme--${theme.id}`;
-    $("#layoutPreviewStage").innerHTML = `<div class="layout-preview-section-head"><div class="layout-preview-copy"><small>MEMBERSHIP CURATION</small><h4>${escapeHtml(theme.label)}</h4><p>${escapeHtml(theme.description)} 레이아웃 예시입니다.</p></div><span class="layout-preview-more">전체 보기</span></div><div class="layout-preview-cards">${previewCardsMarkup(theme)}</div>`;
+    $("#layoutPreviewStage").innerHTML = `<div class="layout-preview-section-head"><div class="layout-preview-copy"><h4>${escapeHtml(theme.label)}</h4><p>${escapeHtml(theme.description)} 레이아웃 예시입니다.</p></div><span class="layout-preview-more">전체 보기</span></div><div class="layout-preview-cards">${previewCardsMarkup(theme)}</div>`;
     $("#layoutPreviewApply").hidden = true;
     const backdrop = $("#layoutPreviewBackdrop");
     backdrop.classList.add("open");
@@ -1819,11 +2088,16 @@
     setContentSourceMode("clip");
   }
 
-  async function openContentDrawer(destination = "section") {
-    contentDestination = destination === "theme" ? "theme" : "section";
+  async function openContentDrawer(destination = "section", guestEdit = null) {
+    contentDestination = destination;
+    guestClipEdit = guestEdit;
     if (contentDestination === "theme" && !currentTheme()) return;
+    const isGuest = contentDestination === "guest";
     resetContentForm();
-    $("#contentDrawerTitle").textContent = contentDestination === "theme" ? `테마 콘텐츠 추가 · ${currentTheme().name}` : "콘텐츠 추가";
+    $("#contentSourceTabs").hidden = isGuest;
+    $("#addSelectedClipsBtn").textContent = isGuest ? "비회원 미리보기에 추가" : "선택 콘텐츠 편성에 추가";
+    $("#contentDrawerTitle").textContent = isGuest ? (guestClipEdit ? "비회원 미리보기 클립 교체" : "비회원 미리보기 클립 추가")
+      : contentDestination === "theme" ? `테마 콘텐츠 추가 · ${currentTheme().name}` : "콘텐츠 추가";
     openDrawer("#contentDrawerBackdrop");
     try {
       await ensureClipFilterCatalog();
@@ -1879,17 +2153,19 @@
     if (!clips.length) {
       $("#clipSearchResults").innerHTML = "";
       $("#clipSearchResults").classList.remove("show");
-      showLookupError("검색 조건에 맞는 클립이 없습니다. 클립명, 월 또는 주제를 변경해 보세요.");
+      showLookupError(contentDestination === "guest" ? "검색 조건에 맞는 멤버십 전용 클립이 없습니다."
+        : "검색 조건에 맞는 클립이 없습니다. 클립명, 월 또는 주제를 변경해 보세요.");
       return;
     }
     $("#clipSearchResults").innerHTML = clips.map(clip => {
       const alreadyAdded = destinationItems().some(item => item.id === clip.id);
+      const replacingGuest = contentDestination === "guest" && guestClipEdit;
       const materialType = clip.materialTypeLabel || clip.type || "-";
       const topic = clip.topicLabel || clip.topic || "-";
       const memberPolicy = clip.memberPolicyLabel || clip.memberPolicy || "-";
       return `
         <div class="clip-search-result ${alreadyAdded ? "is-added" : ""}" data-clip-row="${escapeHtml(clip.id)}">
-          <input class="clip-search-select" type="checkbox" data-select-clip="${escapeHtml(clip.id)}" aria-label="${escapeHtml(clip.title)} 선택" ${alreadyAdded ? "disabled" : ""} />
+          ${replacingGuest ? "<span></span>" : `<input class="clip-search-select" type="checkbox" data-select-clip="${escapeHtml(clip.id)}" aria-label="${escapeHtml(clip.title)} 선택" ${alreadyAdded ? "disabled" : ""} />`}
           <img src="${escapeHtml(clip.thumbnail)}" alt="" />
           <span class="clip-search-result-copy">
             <span>클립 ID ${escapeHtml(clip.id)}</span>
@@ -1900,7 +2176,7 @@
           </span>
           <span class="clip-search-result-actions">
             <span>${escapeHtml(clipCostLabel(clip))}</span>
-            <button type="button" class="btn small ${alreadyAdded ? "" : "primary"}" data-add-clip="${escapeHtml(clip.id)}" ${alreadyAdded ? "disabled" : ""}>${alreadyAdded ? "편성됨" : "추가"}</button>
+            <button type="button" class="btn small ${alreadyAdded ? "" : "primary"}" data-add-clip="${escapeHtml(clip.id)}" ${alreadyAdded ? "disabled" : ""}>${alreadyAdded ? "편성됨" : replacingGuest ? "교체" : "추가"}</button>
           </span>
         </div>`;
     }).join("");
@@ -1914,7 +2190,9 @@
     }));
     $$('[data-add-clip]').forEach(button => button.addEventListener("click", () => {
       const clip = clipSearchResults.find(item => item.id === button.dataset.addClip);
-      if (clip) populateClipForm(clip, null);
+      if (!clip) return;
+      if (contentDestination === "guest") addGuestClips([clip]);
+      else populateClipForm(clip, null);
     }));
     renderClipBatchActions();
   }
@@ -1960,6 +2238,7 @@
 
   async function searchClips() {
     const criteria = currentClipSearchCriteria();
+    const destination = contentDestination;
     activeClip = null;
     $("#searchClipsBtn").disabled = true;
     $("#searchClipsBtn").textContent = "검색 중";
@@ -1968,9 +2247,10 @@
     $("#lookupError").classList.remove("show");
     renderActiveClipFilters(criteria);
     try {
-      const clips = await window.MembershipClipService.search(criteria);
-      renderClipSearchResults(clips || []);
-      if (criteria.id && clips?.length === 1) populateClipForm(clips[0], null);
+      const clips = await window.MembershipClipService.search(criteria) || [];
+      if (destination !== contentDestination) return;
+      renderClipSearchResults(destination === "guest" ? clips.filter(guestService.isMemberClip) : clips);
+      if (destination !== "guest" && criteria.id && clips.length === 1) populateClipForm(clips[0], null);
     } catch (error) {
       showLookupError(error.message || "클립 통합검색 중 오류가 발생했습니다.");
     } finally {
@@ -2018,6 +2298,7 @@
     const existingIds = new Set(targetItems.map(item => item.id));
     const clips = clipSearchResults.filter(clip => selectedClipIds.has(clip.id) && !existingIds.has(clip.id));
     if (!clips.length) { toast("추가할 콘텐츠를 선택해 주세요.", "error"); return; }
+    if (contentDestination === "guest") { addGuestClips(clips); return; }
     targetItems.push(...clips.map(clipToCurationItem));
     if (contentDestination === "theme") touchTheme();
     setDirty(`${contentDestination === "theme" ? `‘${currentTheme().name}’ 테마에 ` : ""}콘텐츠 ${clips.length}건 일괄 등록`);
@@ -2026,6 +2307,38 @@
     else renderTable();
     renderSections();
     toast(`${clips.length}개 콘텐츠를 편성에 추가했습니다.`, "success");
+  }
+
+  function addGuestClips(clips) {
+    const guest = commonSettings().guest;
+    const ids = new Set(destinationItems().map(item => String(item.id)));
+    const added = [];
+    for (const clip of clips) {
+      const id = String(clip.id);
+      if (!ids.has(id) && guestService.isMemberClip(clip)) {
+        ids.add(id);
+        added.push(clipToCurationItem(clip));
+      }
+    }
+    if (!added.length) return;
+    const used = guest.items.length + guest.replacements.length;
+    if (!guestClipEdit && used + added.length > guestService.cardLimit) {
+      toast(`비회원 미리보기에는 최대 ${guestService.cardLimit}개의 클립을 등록할 수 있습니다.`, "error");
+      return;
+    }
+    if (guestClipEdit?.kind === "pinned") {
+      guest.items[guestClipEdit.index] = added[0];
+    } else if (guestClipEdit?.kind === "replacement") {
+      guest.replacements[guestClipEdit.index].item = added[0];
+    } else if (guestClipEdit?.kind === "automatic") {
+      guest.replacements.push({ slot: guestClipEdit.slot, sourceId: guestClipEdit.item.id, item: added[0] });
+    } else {
+      guest.items.push(...added);
+    }
+    setDirty(`비회원 미리보기 콘텐츠 ${guestClipEdit ? "교체" : `${added.length}개 추가`}`);
+    closeDrawer("#contentDrawerBackdrop");
+    renderGuestSettings();
+    toast(guestClipEdit ? "클립을 교체했습니다." : `${added.length}개 클립을 추가했습니다.`, "success");
   }
 
   function showLookupError(message) {
@@ -2282,11 +2595,11 @@
     if (currentAdminView === "main") {
       commonSettings().modifiedAt = nowText();
       commonSettings().modifiedBy = USER_NAME;
-      saveStateToStorage();
+      if (!saveStateToStorage()) { toast("공통 설정을 저장하지 못했습니다.", "error"); return; }
       clearDirty();
       renderHistory();
       renderAudit();
-      toast("메인 공통 설정을 저장했습니다.", "success");
+      toast("공통 설정을 저장했습니다.", "success");
       return;
     }
     currentMonth().status = "draft";
@@ -2300,14 +2613,28 @@
 
   async function publish() {
     if (currentAdminView === "main") {
-      const accepted = await confirmAction({ title: "메인 공통 설정을 적용할까요?", body: "히어로, 카테고리·섹션 구조, 프로그램 메뉴와 하단 프로모션 설정이 모든 연·월 화면에 공통 적용됩니다.", okText: "공통 설정 적용" });
+      const guest = commonSettings().guest;
+      if (guest.faqs.some(faq => faq.visible && (!faq.q || !faq.a))) {
+        activeMainPanelId = "guestSettings";
+        renderMainPanel();
+        toast("노출할 질문과 답변을 모두 입력해 주세요.", "error");
+        return;
+      }
+      const accepted = await confirmAction({ title: "공통 설정을 적용할까요?", body: "히어로, 카테고리·섹션 구조, 프로그램 메뉴, 하단 프로모션과 비회원 화면 설정을 적용합니다.", okText: "공통 설정 적용" });
       if (!accepted) return;
-      recordHistory("메인 공통 설정 적용", { area: "메인관리 > 공통 설정", areaKey: "main-common", type: "적용" });
-      saveStateToStorage();
+      const previousApplied = state.appliedCommonSettings;
+      recordHistory("공통 설정 적용", { area: "공통 설정", areaKey: "main-common", type: "적용" });
+      state.appliedCommonSettings = clone(commonSettings());
+      if (!saveStateToStorage()) {
+        state.appliedCommonSettings = previousApplied;
+        commonSettings().history.shift();
+        toast("공통 설정을 적용하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.", "error");
+        return;
+      }
       clearDirty();
       renderHistory();
       renderAudit();
-      toast("메인 공통 설정을 적용했습니다.", "success");
+      toast("공통 설정을 적용했습니다.", "success");
       return;
     }
     const accepted = await confirmAction({ title: `${formatMonth(currentMonthKey)} 운영 화면을 발행할까요?`, body: "현재 메인 설정과 콘텐츠 편성 데이터가 합쳐져 멤버십전용관에 노출됩니다.", okText: "발행" });
@@ -2523,6 +2850,15 @@
   }
 
   function preview() {
+    if (currentAdminView === "main" && activeMainPanelId === "guestSettings") {
+      const payload = {
+        settings: guestService.normalize(clone(commonSettings().guest)),
+        latest: guestService.readApplied(state).latest
+      };
+      window.getMembershipGuestPreview = () => clone(payload);
+      window.open("./kidkidsmembership.html?userStatus=guest&guestPreview=1", "_blank", "noopener=false");
+      return;
+    }
     const previewMonth = clone(currentMonth());
     const commonById = new Map(commonSections().map(section => [section.id, section]));
     previewMonth.pageSettings = clone(commonPageSettings());
@@ -2671,9 +3007,24 @@
   }
 
   function bindGlobalEvents() {
+    bindGuestSettings();
+    $("#homeModeTab").addEventListener("click", () => switchAdminView("home"));
     $("#mainModeTab").addEventListener("click", () => switchAdminView("main"));
     $("#contentModeTab").addEventListener("click", () => switchAdminView("content"));
     $("#statsModeTab").addEventListener("click", () => switchAdminView("stats"));
+    $("#historyModeTab").addEventListener("click", openHistoryView);
+    $("#homeCurationShortcut").addEventListener("click", () => navigateFromHome("content", "", calendarMonthKey));
+    $("#homeStatsAll").addEventListener("click", () => navigateFromHome("stats", "statsPopularContent"));
+    $("#homeHistoryAll").addEventListener("click", openHistoryView);
+    $("#homePrevYear").addEventListener("click", () => { homeDashboardYear -= 1; renderHomeDashboard(); });
+    $("#homeNextYear").addEventListener("click", () => { homeDashboardYear += 1; renderHomeDashboard(); });
+    $$('[data-home-scroll]').forEach(button => button.addEventListener("click", () => {
+      $$('[data-home-scroll]').forEach(item => item.classList.toggle("active", item === button));
+      document.getElementById(button.dataset.homeScroll)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }));
+    window.addEventListener("membership-stats-ready", () => {
+      if (currentAdminView === "home" && !historyViewOpen) renderHomeDashboard();
+    });
     $$("[data-main-anchor]").forEach(button => button.addEventListener("click", () => {
       if (historyViewOpen) {
         historyViewOpen = false;
