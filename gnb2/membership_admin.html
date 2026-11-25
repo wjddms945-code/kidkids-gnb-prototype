@@ -6,7 +6,7 @@
   <title>멤버십전용관 편성 관리</title>
   <link rel="stylesheet" href="membership-admin.css" />
 </head>
-<body class="main-mode">
+<body class="home-mode">
   <div class="page-shell">
     <header class="topbar">
       <div class="brand">
@@ -33,8 +33,8 @@
       <div class="breadcrumb">콘텐츠 관리 <span>›</span> <b>멤버십전용관</b></div>
       <div class="operation-row">
         <div class="title-block">
-          <h1 id="operationTitle">메인관리 · 히어로 배너</h1>
-          <p id="operationDescription">등록된 히어로 배너의 순서와 노출 상태를 관리합니다.</p>
+          <h1 id="operationTitle">멤버십전용관 편성 관리 - 홈</h1>
+          <p id="operationDescription">이번 달 편성·발행 상태와 Front 노출 현황을 확인합니다.</p>
         </div>
 
         <div id="managementScopeBadge" class="management-scope-badge monthly" hidden><strong>월별 편성</strong><span>연·월 관리</span></div>
@@ -71,21 +71,34 @@
         </div>
       </div>
       <nav class="admin-mode-tabs" aria-label="멤버십전용관 관리 메뉴">
-        <button id="mainModeTab" class="admin-mode-tab active" data-admin-view="main"><span>01</span><strong>메인관리</strong></button>
+        <button id="homeModeTab" class="admin-mode-tab active" data-admin-view="home"><span>01</span><strong>홈</strong></button>
         <button id="contentModeTab" class="admin-mode-tab" data-admin-view="content"><span>02</span><strong>콘텐츠 편성관리</strong></button>
-        <button id="statsModeTab" class="admin-mode-tab" data-admin-view="stats"><span>03</span><strong>통계</strong></button>
+        <button id="mainModeTab" class="admin-mode-tab" data-admin-view="main"><span>03</span><strong>공통 설정</strong></button>
+        <button id="statsModeTab" class="admin-mode-tab" data-admin-view="stats"><span>04</span><strong>통계</strong></button>
+        <button id="historyModeTab" class="admin-mode-tab" data-admin-view="history"><span>05</span><strong>변경 이력</strong></button>
       </nav>
     </section>
 
     <div class="workspace">
       <aside class="section-sidebar">
+        <div id="homeSidebarMenu" class="sidebar-view">
+          <div class="sidebar-head"><strong>관리 홈</strong></div>
+          <nav class="main-menu-list" aria-label="홈 요약 항목">
+            <button class="main-menu-item active" type="button" data-home-scroll="homeOperationCard"><span>01</span><strong>이번 달 운영 현황</strong></button>
+            <button class="main-menu-item" type="button" data-home-scroll="homeTodoCard"><span>02</span><strong>지금 처리할 일</strong></button>
+            <button class="main-menu-item" type="button" data-home-scroll="homeMonthCard"><span>03</span><strong>월별 편성 현황</strong></button>
+            <button class="main-menu-item" type="button" data-home-scroll="homeInsights"><span>04</span><strong>전환·인기 콘텐츠</strong></button>
+            <button class="main-menu-item" type="button" data-home-scroll="homeHistoryCard"><span>05</span><strong>최근 변경 이력</strong></button>
+          </nav>
+        </div>
         <div id="mainSidebarMenu" class="sidebar-view">
-          <div class="sidebar-head"><strong>메인관리</strong></div>
-          <nav class="main-menu-list" aria-label="메인관리 항목">
+          <div class="sidebar-head"><strong>공통 설정</strong></div>
+          <nav class="main-menu-list" aria-label="공통 설정 항목">
             <button class="main-menu-item active" data-main-anchor="mainHeroSettings"><span>01</span><strong>히어로 배너</strong></button>
             <button class="main-menu-item" data-main-anchor="sectionLayoutSettings"><span>02</span><strong>카테고리·섹션</strong></button>
             <button class="main-menu-item" data-main-anchor="programMenuSettings"><span>03</span><strong>프로그램 메뉴</strong></button>
             <button class="main-menu-item" data-main-anchor="promotionSettings"><span>04</span><strong>하단 프로모션</strong></button>
+            <button class="main-menu-item" data-main-anchor="guestSettings"><span>05</span><strong>비회원 화면</strong></button>
           </nav>
         </div>
         <div id="contentSidebarMenu" class="sidebar-view" hidden>
@@ -100,10 +113,16 @@
             <button class="main-menu-item" data-stats-anchor="statsSectionPerformance"><span>03</span><strong>섹션 성과</strong></button>
             <button class="main-menu-item" data-stats-anchor="statsConversion"><span>04</span><strong>전환 분석</strong></button>
           </nav>
-          <div class="stats-source-mini"><span>DATA SOURCE</span><strong>프로토타입</strong><em>로그·결제 연동 전</em></div>
+          <div class="stats-source-mini"><strong>프로토타입</strong><em>로그·결제 연동 전</em></div>
+        </div>
+        <div id="historySidebarMenu" class="sidebar-view" hidden>
+          <div class="sidebar-head"><strong>변경 이력</strong></div>
+          <nav class="main-menu-list" aria-label="변경 이력 메뉴">
+            <button class="main-menu-item active" type="button"><span>01</span><strong>전체 변경 이력</strong></button>
+          </nav>
         </div>
         <div class="sidebar-divider"></div>
-        <button class="sidebar-tool" id="openHistoryBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2M3 4v5h5"/></svg>변경 이력</button>
+        <button class="sidebar-tool" id="openHistoryBtn" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2M3 4v5h5"/></svg>변경 이력</button>
         <div class="audit-card">
           <span>최근 수정</span>
           <strong id="lastModifiedAt">2026-10-29 16:20</strong>
@@ -118,11 +137,57 @@
           <button id="quickSaveBtn" class="btn small">변경사항 저장</button>
         </div>
 
-        <div id="mainManagementView" class="admin-view">
+        <div id="homeDashboardView" class="admin-view home-dashboard-view">
+          <section id="homeOperationCard" class="content-card home-operation-card">
+            <div class="home-card-head">
+              <div><h2>이번 달 운영 현황</h2></div>
+              <button id="homeCurationShortcut" class="btn primary" type="button">편성관리 바로가기</button>
+            </div>
+            <div class="home-operation-grid">
+              <div><span>현재 운영 월</span><strong id="homeCurrentMonth">-</strong></div>
+              <div><span>편성 상태</span><strong id="homeCurrentStatus">-</strong></div>
+              <div><span>마지막 수정</span><strong id="homeLastModified">-</strong><em id="homeLastModifiedBy">-</em></div>
+              <div><span>등록 콘텐츠</span><strong id="homeCurrentContentCount">0개</strong></div>
+            </div>
+          </section>
+
+          <section id="homeTodoCard" class="content-card home-todo-card">
+            <div class="home-card-head compact"><div><h2>지금 처리할 일</h2></div><em>최대 4개</em></div>
+            <div id="homeTodoList" class="home-todo-list"></div>
+          </section>
+
+          <section id="homeMonthCard" class="content-card home-month-card">
+            <div class="home-card-head">
+              <div><h2>월별 편성 현황</h2></div>
+              <div class="home-year-control"><button id="homePrevYear" type="button" aria-label="이전 연도">‹</button><strong id="homeDashboardYear">2026</strong><button id="homeNextYear" type="button" aria-label="다음 연도">›</button></div>
+            </div>
+            <div id="homeMonthGrid" class="home-month-grid"></div>
+          </section>
+
+          <div id="homeInsights" class="home-insights-grid">
+            <section id="homeConversionCard" class="content-card home-conversion-card">
+              <div class="home-card-head compact"><div><h2>멤버십 전환 현황</h2></div><span id="homeStatsDataBadge" class="home-sample-badge">샘플 데이터</span></div>
+              <div id="homeConversionGrid" class="home-conversion-grid"></div>
+              <p class="home-conversion-note">구매 완료와 방문 대비 구매 전환율은 결제 데이터 연결 후 제공됩니다.</p>
+            </section>
+
+            <section id="homePopularCard" class="content-card home-popular-card">
+              <div class="home-card-head compact"><div><h2>인기 콘텐츠 TOP 5</h2></div><button id="homeStatsAll" class="btn small" type="button">통계 전체보기</button></div>
+              <div id="homePopularList" class="home-popular-list"></div>
+            </section>
+          </div>
+
+          <section id="homeHistoryCard" class="content-card home-history-card">
+            <div class="home-card-head compact"><div><h2>최근 변경 이력</h2></div><button id="homeHistoryAll" class="btn small" type="button">전체 보기</button></div>
+            <div id="homeRecentHistory" class="home-recent-history"></div>
+          </section>
+        </div>
+
+        <div id="mainManagementView" class="admin-view" hidden>
         <section id="mainHeroSettings" class="content-card page-settings-card hero-banner-settings main-management-panel" data-main-panel="mainHeroSettings">
           <div id="heroBannerListView">
             <div class="settings-card-head">
-              <div><div class="settings-eyebrow">MAIN HERO BANNER</div><h2>히어로 배너 관리</h2></div>
+              <div><h2>히어로 배너 관리</h2></div>
               <button id="addHeroBannerBtn" class="btn primary small">+ 배너 등록</button>
             </div>
             <div class="hero-list-head"><strong>등록된 배너</strong><span id="heroBannerCount">1개</span><em>노출 배너는 등록 순서대로 5초 간격 순환됩니다.</em></div>
@@ -131,7 +196,7 @@
           </div>
           <div id="heroBannerEditorView" hidden>
             <div class="settings-card-head hero-editor-page-head">
-              <div><div class="settings-eyebrow">HERO BANNER EDITOR</div><h2 id="heroBannerEditorTitle">히어로 배너 수정</h2></div>
+              <div><h2 id="heroBannerEditorTitle">히어로 배너 수정</h2></div>
               <div class="settings-head-actions"><button id="heroEditorBackBtn" class="btn">목록으로</button><button id="heroEditorDoneBtn" class="btn primary">수정 완료</button></div>
             </div>
             <div class="hero-banner-editor">
@@ -176,7 +241,7 @@
 
         <section id="sectionLayoutSettings" class="content-card management-card navigation-layout-card main-management-panel" data-main-panel="sectionLayoutSettings" hidden>
           <div class="settings-card-head">
-            <div><div class="settings-eyebrow">CATEGORY · SECTION · LAYOUT</div><h2>카테고리·섹션 통합 관리</h2></div>
+            <div><h2>카테고리·섹션 통합 관리</h2></div>
             <button id="addLayoutSectionBtn" class="btn primary small">+ 섹션 영역 추가</button>
           </div>
           <div class="layout-guide-head"><strong>레이아웃 테마</strong></div>
@@ -187,7 +252,7 @@
 
         <section id="programMenuSettings" class="content-card management-card program-menu-settings main-management-panel" data-main-panel="programMenuSettings" hidden>
           <div class="settings-card-head">
-            <div><div class="settings-eyebrow">PROGRAM SHORTCUTS</div><h2>프로그램 원형 메뉴 관리</h2></div>
+            <div><h2>프로그램 원형 메뉴 관리</h2></div>
             <button id="addProgramShortcutBtn" class="btn primary small">+ 프로그램 추가</button>
           </div>
           <div class="program-list-head"><span>순서</span><span>아이콘</span><span>프로그램명</span><span>배지</span><span>연결 URL</span><span>노출</span><span>관리</span></div>
@@ -196,7 +261,7 @@
 
         <section id="promotionSettings" class="content-card management-card main-management-panel" data-main-panel="promotionSettings" hidden>
           <div class="settings-card-head">
-            <div><div class="settings-eyebrow">BOTTOM PROMOTION</div><h2>하단 프로모션 배너 관리</h2></div>
+            <div><h2>하단 프로모션 배너 관리</h2></div>
           </div>
           <div class="promo-type-area">
             <strong>배너 유형</strong>
@@ -224,6 +289,23 @@
             <aside class="promo-live-preview-wrap"><div class="promo-panel-title"><strong>배너 미리보기</strong></div><div id="promoLivePreview" class="promo-live-preview"></div></aside>
           </div>
         </section>
+        <section id="guestSettings" class="content-card management-card main-management-panel" data-main-panel="guestSettings" hidden>
+          <div class="settings-card-head">
+            <div><h2>콘텐츠 미리보기</h2></div>
+            <button id="guestAddClipBtn" class="btn small primary" type="button">+ 클립 추가</button>
+          </div>
+          <div class="guest-settings-body">
+            <p class="guest-help">최신 콘텐츠를 최대 8개까지 자동 노출합니다. 추가한 클립은 앞에 고정되며, 목록에서 원하는 카드를 교체할 수 있습니다.</p>
+            <div id="guestClipList" class="guest-settings-list"></div>
+          </div>
+          <div class="settings-card-head guest-faq-heading">
+            <div><h2>자주 묻는 질문</h2></div>
+            <button id="guestAddFaqBtn" class="btn small" type="button">+ 질문 추가</button>
+          </div>
+          <div class="guest-settings-body">
+            <div id="guestFaqList" class="guest-settings-list"></div>
+          </div>
+        </section>
         </div>
 
         <div id="contentManagementView" class="admin-view" hidden>
@@ -231,8 +313,8 @@
           <div class="exposure-settings">
             <div class="settings-card-head section-settings-head">
               <div>
-                <div class="settings-eyebrow">SECTION <span id="selectedSectionNumber">01</span></div>
                 <h2>섹션 노출 설정 <span id="selectedAdminName" class="admin-name-chip">인기 콘텐츠</span></h2>
+                <span id="selectedSectionNumber" hidden>01</span>
               </div>
               <div class="settings-head-actions section-head-actions">
                 <button id="deleteCurrentSectionBtn" type="button" class="btn danger small">섹션 삭제</button>
@@ -282,7 +364,7 @@
           </div>
 
           <div class="curation-heading">
-            <div><span>CONTENT CURATION</span><h2>콘텐츠 편성</h2></div>
+            <div><h2>콘텐츠 편성</h2></div>
             <div class="section-actions">
               <button class="btn soft" id="recommendBtn">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3ZM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></svg>
@@ -329,7 +411,7 @@
         <section id="themeManagementCard" class="content-card theme-management-card" hidden>
           <div id="themeListView">
             <div class="theme-manager-head">
-              <div><span>MONTHLY THEME GROUP</span><h2>놀이 테마 관리</h2><p>선택한 월의 테마를 그룹 단위로 편성합니다.</p></div>
+              <div><h2>놀이 테마 관리</h2><p>선택한 월의 테마를 그룹 단위로 편성합니다.</p></div>
               <div class="theme-manager-actions">
                 <select id="themeMonthSelect" class="input" aria-label="테마 관리 월 선택"></select>
                 <button id="addThemeBtn" type="button" class="btn primary">+ 테마 등록</button>
@@ -342,7 +424,7 @@
           <div id="themeEditorView" hidden>
             <div class="theme-editor-head">
               <button id="themeEditorBackBtn" type="button" class="btn">← 목록</button>
-              <div><span>THEME DETAIL</span><h2 id="themeEditorTitle">테마 등록</h2></div>
+              <div><h2 id="themeEditorTitle">테마 등록</h2></div>
               <button id="themeEditorDoneBtn" type="button" class="btn primary">편집 완료</button>
             </div>
             <div class="theme-editor-grid">
@@ -363,7 +445,7 @@
                 </div>
               </div>
             </div>
-            <div class="theme-content-head"><div><span>THEME CONTENT</span><h3>테마별 콘텐츠 <strong id="themeContentCount">0개</strong></h3></div><button id="addThemeContentBtn" type="button" class="btn primary">+ 콘텐츠 추가</button></div>
+            <div class="theme-content-head"><div><h3>테마별 콘텐츠 <strong id="themeContentCount">0개</strong></h3></div><button id="addThemeContentBtn" type="button" class="btn primary">+ 콘텐츠 추가</button></div>
             <div id="themeContentList" class="table-wrap theme-content-list">
               <table class="curation-table theme-curation-table">
                 <thead><tr>
@@ -388,12 +470,12 @@
         <div id="statsManagementView" class="admin-view stats-management-view" hidden>
           <section id="statsOverview" class="content-card stats-page-card">
             <div class="stats-page-head">
-              <div><span>MEMBERSHIP ANALYTICS</span><h2>멤버십전용관 통계</h2></div>
+              <div><h2>멤버십전용관 통계</h2></div>
               <span class="stats-prototype-badge">프로토타입 데이터</span>
             </div>
 
             <div class="stats-data-notice" role="status">
-              <div><strong>데이터 연결 전 화면입니다.</strong><span>방문·클릭·이용 수치는 UI 검증용이며, 구매 완료와 전환율은 결제 데이터 연동 후 제공됩니다.</span></div>
+              <div><strong>데이터 연결 전 화면입니다.</strong><span>방문·클릭·이용 수치는 UI 검증용이며, 구매 완료와 방문 대비 구매 전환율은 결제 데이터 연동 후 제공됩니다.</span></div>
               <button id="statsDataInfoBtn" class="btn small" type="button">연동 기준 보기</button>
             </div>
 
@@ -403,7 +485,7 @@
                   <label>기간</label>
                   <div class="stats-date-range"><input id="statsStartDate" class="input" type="date" /><span>~</span><input id="statsEndDate" class="input" type="date" /></div>
                 </div>
-                <div class="stats-filter-field"><label for="statsMemberFilter">회원 상태</label><select id="statsMemberFilter" class="input"><option value="all">전체</option><option value="guest">비로그인</option><option value="normal">일반회원</option><option value="paid">유료회원</option></select></div>
+                <div class="stats-filter-field"><label for="statsMemberFilter">방문 시작 회원등급</label><select id="statsMemberFilter" class="input"><option value="all">전체</option></select></div>
                 <div class="stats-filter-field"><label for="statsSectionFilter">섹션</label><select id="statsSectionFilter" class="input"><option value="all">전체 섹션</option><option value="popular">지금 많이 보는 콘텐츠</option><option value="autumn">가을 자연</option><option value="special-day">행사</option><option value="program">프로그램</option><option value="theme">추천 테마</option><option value="outdoor">바깥놀이</option><option value="solution">이달의 놀이</option><option value="future">교육부 추천</option></select></div>
                 <div class="stats-filter-field"><label for="statsTypeFilter">콘텐츠 유형</label><select id="statsTypeFilter" class="input"><option value="all">전체</option><option value="video">영상</option><option value="material">자료</option><option value="program">프로그램</option></select></div>
                 <button id="statsSearchBtn" class="btn primary stats-search-btn" type="button">조회</button>
@@ -412,46 +494,47 @@
             </div>
 
             <div class="stats-result-meta"><span id="statsResultRange">최근 30일</span><em id="statsResultFilter">전체 회원 · 전체 섹션 · 전체 유형</em></div>
+            <div id="statsTierLegend" class="stats-tier-legend" aria-label="회원등급 범례" hidden></div>
             <div id="statsKpiGrid" class="stats-kpi-grid" aria-label="주요 지표"></div>
 
             <section class="stats-inner-card stats-trend-card" aria-labelledby="statsTrendTitle">
-              <div class="stats-section-head"><div><span>VISIT · ENGAGEMENT</span><h3 id="statsTrendTitle">방문 / 이용 추이</h3></div><div class="stats-chart-controls"><button class="active" data-stats-granularity="day">일별</button><button data-stats-granularity="month">월별</button></div></div>
+              <div class="stats-section-head"><div><h3 id="statsTrendTitle">방문 / 이용 추이</h3></div><div class="stats-chart-controls"><button class="active" data-stats-granularity="day">일별</button><button data-stats-granularity="month">월별</button></div></div>
               <div class="stats-chart-legend"><span class="visitor">방문자</span><span class="click">콘텐츠 클릭</span><span class="use">콘텐츠 이용</span></div>
               <div id="statsTrendChart" class="stats-trend-chart" role="img" aria-label="일자별 방문자, 콘텐츠 클릭, 콘텐츠 이용 추이"></div>
             </section>
           </section>
 
           <section id="statsPopularContent" class="content-card stats-section-card">
-            <div class="stats-section-head"><div><span>CONTENT PERFORMANCE</span><h3>인기 콘텐츠 TOP 10</h3></div><span class="stats-table-note">노출 대비 클릭률 기준 포함</span></div>
-            <div class="stats-table-wrap"><table class="stats-table stats-content-table"><thead><tr><th>순위</th><th>콘텐츠</th><th>클립 ID</th><th>소속 섹션</th><th>유형</th><th><span class="metric-header">노출수<button class="metric-info-button" type="button" data-metric-info="impression" aria-label="노출수 설명">i</button></span></th><th><span class="metric-header">클릭수<button class="metric-info-button" type="button" data-metric-info="contentClick" aria-label="클릭수 설명">i</button></span></th><th><span class="metric-header">CTR<button class="metric-info-button" type="button" data-metric-info="ctr" aria-label="CTR 설명">i</button></span></th><th><span class="metric-header">이용수<button class="metric-info-button" type="button" data-metric-info="contentUse" aria-label="이용수 설명">i</button></span></th></tr></thead><tbody id="statsPopularBody"></tbody></table></div>
+            <div class="stats-section-head"><div><h3>인기 콘텐츠 TOP 10</h3></div><span class="stats-table-note">클릭수 → 이용수 순 정렬</span></div>
+            <div class="stats-table-wrap"><table class="stats-table stats-content-table"><thead><tr><th>순위</th><th>콘텐츠</th><th>클립 ID</th><th>소속 섹션</th><th>유형</th><th><span class="metric-header">노출수<button class="metric-info-button" type="button" data-metric-info="impression" aria-label="노출수 설명">i</button></span></th><th><span class="metric-header">클릭수<button class="metric-info-button" type="button" data-metric-info="clipClick" aria-label="클릭수 설명">i</button></span></th><th><span class="metric-header">CTR<button class="metric-info-button" type="button" data-metric-info="ctr" aria-label="CTR 설명">i</button></span></th><th><span class="metric-header">이용수<button class="metric-info-button" type="button" data-metric-info="clipUse" aria-label="이용수 설명">i</button></span></th></tr></thead><tbody id="statsPopularBody"></tbody></table></div>
           </section>
 
           <section id="statsSectionPerformance" class="content-card stats-section-card">
-            <div class="stats-section-head"><div><span>SECTION PERFORMANCE</span><h3>섹션별 성과</h3></div></div>
-            <div class="stats-table-wrap"><table class="stats-table"><thead><tr><th>섹션명</th><th><span class="metric-header">노출 사용자<button class="metric-info-button" type="button" data-metric-info="sectionUsers" aria-label="노출 사용자 설명">i</button></span></th><th><span class="metric-header">콘텐츠 노출수<button class="metric-info-button" type="button" data-metric-info="impression" aria-label="콘텐츠 노출수 설명">i</button></span></th><th><span class="metric-header">콘텐츠 클릭수<button class="metric-info-button" type="button" data-metric-info="contentClick" aria-label="콘텐츠 클릭수 설명">i</button></span></th><th><span class="metric-header">CTR<button class="metric-info-button" type="button" data-metric-info="ctr" aria-label="CTR 설명">i</button></span></th><th><span class="metric-header">콘텐츠 이용수<button class="metric-info-button" type="button" data-metric-info="contentUse" aria-label="콘텐츠 이용수 설명">i</button></span></th></tr></thead><tbody id="statsSectionBody"></tbody></table></div>
+            <div class="stats-section-head"><div><h3>섹션별 성과</h3></div></div>
+            <div class="stats-table-wrap"><table class="stats-table"><thead><tr><th>섹션명</th><th><span class="metric-header">노출 사용자<button class="metric-info-button" type="button" data-metric-info="sectionUsers" aria-label="노출 사용자 설명">i</button></span></th><th><span class="metric-header">콘텐츠 노출수<button class="metric-info-button" type="button" data-metric-info="sectionImpression" aria-label="콘텐츠 노출수 설명">i</button></span></th><th><span class="metric-header">콘텐츠 클릭수<button class="metric-info-button" type="button" data-metric-info="sectionClick" aria-label="콘텐츠 클릭수 설명">i</button></span></th><th><span class="metric-header">CTR<button class="metric-info-button" type="button" data-metric-info="sectionCtr" aria-label="CTR 설명">i</button></span></th><th><span class="metric-header">콘텐츠 이용수<button class="metric-info-button" type="button" data-metric-info="sectionUse" aria-label="콘텐츠 이용수 설명">i</button></span></th></tr></thead><tbody id="statsSectionBody"></tbody></table></div>
           </section>
 
           <section id="statsConversion" class="stats-conversion-grid">
             <article class="content-card stats-section-card stats-funnel-card">
-              <div class="stats-section-head"><div><span>MEMBERSHIP FUNNEL</span><h3>멤버십 전환 퍼널 <button class="metric-info-button" type="button" data-metric-info="stageConversion" aria-label="단계별 전환율 설명">i</button></h3></div></div>
+              <div class="stats-section-head"><div><h3>멤버십 전환 퍼널 <button class="metric-info-button" type="button" data-metric-info="stageConversion" aria-label="단계별 전환율 설명">i</button></h3></div></div>
               <div id="statsMembershipFunnel" class="stats-membership-funnel"></div>
             </article>
             <article class="content-card stats-section-card stats-connection-card">
-              <div class="stats-section-head"><div><span>DATA CONNECTION</span><h3>전환 데이터 연결 상태</h3></div></div>
+              <div class="stats-section-head"><div><h3>전환 데이터 연결 상태</h3></div></div>
               <div class="stats-connection-list"><div><span class="status pending"></span><strong>Front 이벤트</strong><em>이벤트 스키마 연결 필요</em></div><div><span class="status pending"></span><strong>회원 식별</strong><em>내부 개인정보 정책 확인 필요</em></div><div><span class="status waiting"></span><strong>결제 완료</strong><em>주문·결제 상태 API 확인 필요</em></div></div>
             </article>
           </section>
 
           <section class="content-card stats-section-card stats-contribution-card">
-            <div class="stats-section-head"><div><span>CONVERSION CONTRIBUTION</span><h3>구매 전환 기여 콘텐츠 TOP 10</h3></div><span class="stats-table-note">직접·7일 이내 기여 기준은 연동 후 적용</span></div>
-            <div class="stats-table-wrap"><table class="stats-table"><thead><tr><th>콘텐츠명</th><th>섹션</th><th><span class="metric-header">CTA 클릭<button class="metric-info-button" type="button" data-metric-info="ctaClick" aria-label="CTA 클릭 설명">i</button></span></th><th><span class="metric-header">결제 페이지 이동<button class="metric-info-button" type="button" data-metric-info="checkoutView" aria-label="결제 페이지 이동 설명">i</button></span></th><th><span class="metric-header">구매 완료<button class="metric-info-button" type="button" data-metric-info="purchase" aria-label="구매 완료 설명">i</button></span></th><th><span class="metric-header">구매 전환 기여율<button class="metric-info-button" type="button" data-metric-info="contributionRate" aria-label="구매 전환 기여율 설명">i</button></span></th></tr></thead><tbody id="statsContributionBody"></tbody></table></div>
+            <div class="stats-section-head"><div><h3>구매 전환 기여 콘텐츠 TOP 10</h3></div><span class="stats-table-note">CTA 경유 · 클릭 후 7일 이내 기여 기준 · 결제 연동 전</span></div>
+            <div class="stats-table-wrap"><table class="stats-table"><thead><tr><th>콘텐츠명</th><th>섹션</th><th><span class="metric-header">CTA 클릭<button class="metric-info-button" type="button" data-metric-info="contribCta" aria-label="CTA 클릭 설명">i</button></span></th><th><span class="metric-header">결제 페이지 이동<button class="metric-info-button" type="button" data-metric-info="contribCheckout" aria-label="결제 페이지 이동 설명">i</button></span></th><th><span class="metric-header">구매 완료<button class="metric-info-button" type="button" data-metric-info="contribPurchase" aria-label="구매 완료 설명">i</button></span></th><th><span class="metric-header">구매 전환 기여율<button class="metric-info-button" type="button" data-metric-info="contributionRate" aria-label="구매 전환 기여율 설명">i</button></span></th></tr></thead><tbody id="statsContributionBody"></tbody></table></div>
           </section>
         </div>
 
         <div id="historyManagementView" class="admin-view history-management-view" hidden>
           <section class="content-card history-management-card">
             <div class="history-page-head">
-              <div><span>OPERATION HISTORY</span><h2>변경 이력</h2></div>
+              <div><h2>변경 이력</h2></div>
               <div class="history-range-badge">기본 조회 · 최근 3개월</div>
             </div>
 
@@ -475,10 +558,11 @@
                 <label for="historyAreaFilter">관리 영역</label>
                 <select id="historyAreaFilter" class="input">
                   <option value="all">전체</option>
-                  <option value="hero">메인관리 &gt; 히어로 배너</option>
-                  <option value="category">메인관리 &gt; 카테고리·섹션</option>
-                  <option value="program">메인관리 &gt; 프로그램 메뉴</option>
-                  <option value="promotion">메인관리 &gt; 하단 프로모션</option>
+                  <option value="hero">공통 설정 &gt; 히어로 배너</option>
+                  <option value="category">공통 설정 &gt; 카테고리·섹션</option>
+                  <option value="program">공통 설정 &gt; 프로그램 메뉴</option>
+                  <option value="promotion">공통 설정 &gt; 하단 프로모션</option>
+                  <option value="guest">공통 설정 &gt; 비회원 화면</option>
                   <option value="content">콘텐츠 편성관리</option>
                   <option value="publish">발행 관리</option>
                 </select>
@@ -616,7 +700,7 @@
           <label class="url-new-window-option"><input id="urlOpenNewWindowInput" type="checkbox" checked /><span>새 탭에서 열기</span></label>
           <div id="urlContentPreview" class="url-content-preview">
             <div id="urlPreviewThumb" class="url-preview-thumb"><span>↗</span></div>
-            <div><span>URL LINK</span><strong id="urlPreviewTitle">페이지명을 입력해주세요.</strong><em id="urlPreviewAddress">이동 URL이 표시됩니다.</em></div>
+            <div><strong id="urlPreviewTitle">페이지명을 입력해주세요.</strong><em id="urlPreviewAddress">이동 URL이 표시됩니다.</em></div>
           </div>
           <p class="url-content-note">외부 주소는 https:// 또는 http://, 내부 페이지는 / 또는 ./로 시작하는 경로를 입력할 수 있습니다.</p>
         </div>
@@ -715,7 +799,6 @@
   <div id="copyMonthBackdrop" class="modal-backdrop" aria-hidden="true">
     <div class="modal copy-month-modal" role="dialog" aria-modal="true" aria-labelledby="copyMonthTitle">
       <div class="modal-head">
-        <span class="modal-eyebrow">COPY SCHEDULE</span>
         <h3 id="copyMonthTitle">편성 불러오기</h3>
       </div>
       <div class="modal-body copy-month-body">
@@ -766,7 +849,7 @@
   <div id="layoutPreviewBackdrop" class="modal-backdrop layout-preview-backdrop" aria-hidden="true">
     <div class="layout-preview-modal" role="dialog" aria-modal="true" aria-labelledby="layoutPreviewTitle">
       <div class="layout-preview-head">
-        <div><span>LAYOUT PREVIEW</span><h3 id="layoutPreviewTitle">레이아웃 미리보기</h3><p id="layoutPreviewDescription"></p></div>
+        <div><h3 id="layoutPreviewTitle">레이아웃 미리보기</h3><p id="layoutPreviewDescription"></p></div>
         <button id="layoutPreviewClose" class="drawer-close" aria-label="레이아웃 미리보기 닫기">×</button>
       </div>
       <div class="layout-preview-body">
@@ -779,7 +862,7 @@
 
   <div id="historyDetailBackdrop" class="modal-backdrop" aria-hidden="true">
     <div class="modal history-detail-modal" role="dialog" aria-modal="true" aria-labelledby="historyDetailTitle">
-      <div class="modal-head history-detail-head"><div><span>CHANGE DETAIL</span><h3 id="historyDetailTitle">변경 이력 상세</h3></div><button id="historyDetailClose" class="drawer-close" aria-label="변경 이력 상세 닫기">×</button></div>
+      <div class="modal-head history-detail-head"><div><h3 id="historyDetailTitle">변경 이력 상세</h3></div><button id="historyDetailClose" class="drawer-close" aria-label="변경 이력 상세 닫기">×</button></div>
       <div class="modal-body history-detail-body">
         <dl class="history-detail-meta">
           <div><dt>변경 항목</dt><dd id="historyDetailItem"></dd></div>
@@ -802,7 +885,7 @@
 
   <div id="statsDetailBackdrop" class="modal-backdrop stats-detail-backdrop" aria-hidden="true">
     <div class="stats-detail-modal" role="dialog" aria-modal="true" aria-labelledby="statsDetailTitle">
-      <div class="stats-detail-head"><div><span>CONTENT DETAIL</span><h3 id="statsDetailTitle">콘텐츠 상세 통계</h3></div><button id="statsDetailClose" class="drawer-close" aria-label="콘텐츠 상세 통계 닫기">×</button></div>
+      <div class="stats-detail-head"><div><h3 id="statsDetailTitle">콘텐츠 상세 통계</h3></div><button id="statsDetailClose" class="drawer-close" aria-label="콘텐츠 상세 통계 닫기">×</button></div>
       <div class="stats-detail-body">
         <div class="stats-detail-summary"><img id="statsDetailThumb" alt="" /><div><span id="statsDetailSection"></span><strong id="statsDetailName"></strong><em id="statsDetailClip"></em></div></div>
         <div id="statsDetailMetrics" class="stats-detail-metrics"></div>
@@ -816,7 +899,10 @@
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="membership-clip-service.js"></script>
+  <script src="membership-guest-settings.js"></script>
   <script src="membership-admin.js"></script>
+  <script src="membership-admin-stats-engine.js"></script>
+  <script src="membership-admin-stats-sample.js"></script>
   <script src="membership-admin-stats.js"></script>
 </body>
 </html>
