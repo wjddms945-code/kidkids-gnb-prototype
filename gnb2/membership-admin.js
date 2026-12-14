@@ -278,6 +278,7 @@
 
   function createInitialState() {
     return {
+      structureScope: "month",
       months: {
         "2026-09": {
           status: "published",
@@ -317,6 +318,9 @@
     };
   }
 
+  const SECTION_BADGES = ["인기", "신규", "추천"];
+  const SECTION_BADGE_LIMIT = 2;
+
   function loadState() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
@@ -347,18 +351,6 @@
     const referenceMonth = normalized.months["2026-10"] || normalized.months[monthKeys.at(-1)];
     const savedCommon = normalized.commonSettings || {};
     const basePageSettings = clone(savedCommon.pageSettings || referenceMonth.pageSettings);
-    const discoveredSections = [];
-    const knownSectionIds = new Set();
-    const collectSection = section => {
-      if (!section || knownSectionIds.has(section.id)) return;
-      knownSectionIds.add(section.id);
-      const commonSection = { ...clone(section), items: [] };
-      delete commonSection.themeGroups;
-      discoveredSections.push(commonSection);
-    };
-    (savedCommon.sections || []).forEach(collectSection);
-    Object.values(normalized.months).forEach(month => (month.sections || []).forEach(collectSection));
-
     const commonModifiedAt = savedCommon.modifiedAt || referenceMonth.modifiedAt || nowText();
     const normalizedHeroBanners = clone(basePageSettings.heroBanners || referenceMonth.pageSettings.heroBanners).map((banner, index) => ({
       ...banner,
@@ -375,7 +367,7 @@
         programShortcuts: clone(basePageSettings.programShortcuts || referenceMonth.pageSettings.programShortcuts),
         promotion: normalizePromotion(basePageSettings.promotion, "2026-10")
       },
-      sections: discoveredSections,
+      sections: [], // 이전 버전 호환용. 섹션 구성은 각 월의 편성 데이터에 저장
       guest: guestService.normalize(savedCommon.guest),
       modifiedAt: commonModifiedAt,
       modifiedBy: savedCommon.modifiedBy || referenceMonth.modifiedBy || USER_NAME,
@@ -384,24 +376,17 @@
     // Front 노출 요약은 편집 중인 공통 설정이 아니라 마지막으로
     // "공통 설정 적용"한 스냅샷을 기준으로 계산한다.
     normalized.appliedCommonSettings = clone(normalized.appliedCommonSettings || normalized.commonSettings);
-    syncAllMonthsToCommonStructure(normalized);
-  }
-
-  function syncAllMonthsToCommonStructure(targetState = state) {
-    if (!targetState?.commonSettings?.sections) return;
-    Object.values(targetState.months).forEach(month => {
-      const existingById = new Map((month.sections || []).map(section => [section.id, section]));
-      month.sections = targetState.commonSettings.sections.map(commonSection => {
-        const existing = existingById.get(commonSection.id);
-        return existing
-          ? { ...clone(commonSection), ...existing, adminName: commonSection.adminName, layoutTheme: commonSection.layoutTheme, visible: commonSection.visible, items: existing.items || [] }
-          : { ...clone(commonSection), items: [], ...(commonSection.id === "solution" ? { themeGroups: [] } : {}) };
-      });
-    });
+    normalized.appliedCommonSettings.sections = [];
   }
 
   function normalizeState(input) {
     const normalized = input && input.months ? input : createInitialState();
+    // 카테고리·섹션 구성이 월별로 바뀌기 전에 저장한 데이터: 기존 공통 카테고리를 각 월의 시작값으로 사용
+    if (normalized.structureScope !== "month") {
+      const legacyCategories = normalized.commonSettings?.pageSettings?.categories;
+      if (legacyCategories) Object.values(normalized.months).forEach(month => { month.pageSettings = { ...(month.pageSettings || {}), categories: clone(legacyCategories) }; });
+      normalized.structureScope = "month";
+    }
     Object.entries(normalized.months).forEach(([monthKey, month]) => {
       const previousSettings = month.pageSettings || {};
       month.pageSettings = { ...defaultPageSettings(monthKey), ...previousSettings };
@@ -446,7 +431,6 @@
           displayTitle: section.displayTitle || section.title || blueprint.displayTitle || `섹션 ${index + 1}`,
           subtitle: section.subtitle ?? blueprint.subtitle ?? "",
           badge: section.badge ?? blueprint.badge ?? "",
-          ctaLabel: section.ctaLabel ?? blueprint.ctaLabel ?? "",
           visible: section.visible !== false,
           layoutTheme: normalizedTheme,
           items: (section.items || []).map(normalizeContentItem)
@@ -461,15 +445,64 @@
       });
     });
     normalizeCommonSettings(normalized);
+    Object.values(normalized.months).forEach(syncMonthNavigation);
+    // 최종 발행본 스냅샷: 발행 후 임시저장·불러오기로 편성이 바뀌어도 발행 원본은 그대로 보관
+    Object.values(normalized.months).forEach(month => {
+      if (month.published?.sections) { month.status = "published"; return; }
+      if (month.status !== "published") { delete month.published; return; }
+      const publishEntry = (month.history || []).find(entry => /발행/.test(entry.action || ""));
+      month.published = {
+        sections: clone(month.sections),
+        categories: clone(month.pageSettings.categories),
+        publishedAt: publishEntry?.at || month.modifiedAt || "",
+        publishedBy: publishEntry?.by || month.modifiedBy || USER_NAME
+      };
+    });
+    // 섹션 배지는 정해진 값 중 최대 2개. 작업본과 발행본을 같은 방식으로 변환
+    Object.values(normalized.months).forEach(month => [...(month.sections || []), ...(month.published?.sections || [])].forEach(normalizeSectionBadges));
+    // 운영 중인 월은 항상 1개. 저장된 값이 없거나 유효하지 않으면 발행본이 있는 가장 최근 월로 보정
+    const publishedKeys = Object.keys(normalized.months).filter(key => normalized.months[key].published?.sections).sort();
+    if (!publishedKeys.includes(normalized.liveMonthKey)) normalized.liveMonthKey = publishedKeys.at(-1) || "";
+    // 섹션별 저장 버전, 운영 종료 월은 최종 발행본 기준(미발행 작업본은 별도 기록으로 보존)
+    Object.entries(normalized.months).forEach(([key, month]) => {
+      month.sectionRevs = month.sectionRevs || {};
+      if (!month.published?.sections || key === normalized.liveMonthKey) return;
+      if (JSON.stringify([month.sections, month.pageSettings.categories]) === JSON.stringify([month.published.sections, month.published.categories])) return;
+      month.unpublishedDraft = month.unpublishedDraft || { sections: clone(month.sections), categories: clone(month.pageSettings.categories), savedAt: month.modifiedAt || "", savedBy: month.modifiedBy || "", endedAt: month.modifiedAt || "" };
+      month.sections = clone(month.published.sections);
+      month.pageSettings.categories = clone(month.published.categories);
+    });
     return normalized;
+  }
+
+  // 이전 데이터의 자유 입력 배지는 선택 항목과 같은 값만 유지. 섹션 CTA 문구는 사용하지 않음
+  function normalizeSectionBadges(section) {
+    const source = Array.isArray(section.badges) ? section.badges : [String(section.badge || "").replace("추천 테마", "추천")];
+    section.badges = SECTION_BADGES.filter(label => source.includes(label)).slice(0, SECTION_BADGE_LIMIT);
+    delete section.badge;
+    delete section.ctaLabel;
+  }
+
+  function createPublishedSnapshot(month) {
+    return {
+      sections: clone(month.sections),
+      categories: clone(month.pageSettings.categories),
+      publishedAt: nowText(),
+      publishedBy: USER_NAME
+    };
   }
 
   let state = loadState();
   const calendarParts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit" })
     .formatToParts(new Date()).reduce((acc, part) => { acc[part.type] = part.value; return acc; }, {});
-  const calendarMonthKey = `${calendarParts.year}-${calendarParts.month}`;
-  let currentMonthKey = state.months[calendarMonthKey] ? calendarMonthKey : Object.keys(state.months).sort().at(-1);
-  let currentSectionId = state.months[currentMonthKey].sections[0].id;
+  // 시연용: 주소에 ?today=YYYY-MM 을 붙이면 해당 월을 이번 달로 간주
+  const todayOverride = (new URLSearchParams(location.search).get("today") || "").match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  const calendarMonthKey = todayOverride ? todayOverride[0] : `${calendarParts.year}-${calendarParts.month}`;
+  let virtualMonthCache = null;
+  // 최초 진입 시 현재 연·월 선택(편성이 없어도 선택만 하고 자동 생성하지 않음)
+  let currentMonthKey = state.liveMonthKey || calendarMonthKey;
+  let monthPickerYear = Number(currentMonthKey.slice(0, 4));
+  let currentSectionId = currentMonth().sections[0].id;
   let dirty = false;
   let dragItemId = null;
   let activeClip = null;
@@ -487,7 +520,7 @@
   let selectedRecommendationIds = new Set();
   let sectionSettingsDraft = [];
   let currentAdminView = "home";
-  let homeDashboardYear = Number(calendarParts.year || currentMonthKey.slice(0, 4));
+  let homeDashboardYear = Number((state.liveMonthKey || calendarMonthKey).slice(0, 4));
   let activeMainPanelId = "mainHeroSettings";
   let heroManagerMode = "list";
   let heroEditorIsNew = false;
@@ -500,14 +533,14 @@
   let historyViewOpen = false;
   let historyPage = 1;
   let historyResults = [];
-  let copyMonthDirection = "pull";
   let activeThemeId = null;
+  let contentStructureOpen = false; // 콘텐츠 편성관리 > 카테고리·레이아웃 구성 화면 표시 여부
   const HISTORY_PAGE_SIZE = 5;
 
-  function currentMonth() { return state.months[currentMonthKey]; }
+  function currentMonth() { return state.months[currentMonthKey] || virtualMonth(currentMonthKey); }
   function commonSettings() { return state.commonSettings; }
   function commonPageSettings() { return commonSettings().pageSettings; }
-  function commonSections() { return commonSettings().sections; }
+  function monthSections() { return currentMonth().sections; }
   function currentSection() { return currentMonth().sections.find(section => section.id === currentSectionId) || currentMonth().sections[0]; }
   function isThemeGroupSection(section = currentSection()) { return section?.id === "solution"; }
   function currentTheme() {
@@ -530,15 +563,6 @@
   function currentHeroBanner() {
     const banners = commonPageSettings().heroBanners;
     return banners.find(banner => banner.id === activeHeroBannerId) || banners[0];
-  }
-
-  function sectionContentCountAcrossMonths(sectionId) {
-    return Object.values(state.months).reduce((total, month) => {
-      const section = (month.sections || []).find(item => item.id === sectionId);
-      const directCount = section?.items?.length || 0;
-      const themeCount = (section?.themeGroups || []).reduce((sum, theme) => sum + (theme.items?.length || 0), 0);
-      return total + directCount + themeCount;
-    }, 0);
   }
 
   function formatMonth(key) {
@@ -571,7 +595,7 @@
   function inferHistoryArea(action) {
     if (/^비회원/.test(action)) return { key: "guest", label: "공통 설정 > 비회원 화면" };
     if (/히어로/.test(action)) return { key: "hero", label: "공통 설정 > 히어로 배너" };
-    if (/카테고리|섹션|레이아웃|대표 카드/.test(action)) return { key: "category", label: "공통 설정 > 카테고리·섹션" };
+    if (/카테고리|섹션|레이아웃|대표 카드/.test(action)) return { key: "content", label: "콘텐츠 편성관리" };
     if (/프로그램/.test(action)) return { key: "program", label: "공통 설정 > 프로그램 메뉴" };
     if (/프로모션|하단 배너/.test(action)) return { key: "promotion", label: "공통 설정 > 하단 프로모션" };
     if (/발행/.test(action)) return { key: "publish", label: "발행 관리" };
@@ -626,8 +650,8 @@
       by: item.by || USER_NAME,
       monthKey: item.monthKey || monthKey,
       monthLabel: (item.monthKey || monthKey) === "common" ? "공통 설정" : formatMonth(item.monthKey || monthKey),
-      areaKey: item.areaKey || area.key,
-      area: item.area || area.label,
+      areaKey: (item.areaKey || area.key) === "category" ? "content" : (item.areaKey || area.key),
+      area: (item.areaKey || area.key) === "category" ? "콘텐츠 편성관리" : (item.area || area.label),
       type,
       item: item.item || inferHistoryItem(action),
       before: item.before ?? values.before,
@@ -635,41 +659,299 @@
     };
   }
 
-  function recordHistory(action, details = {}) {
-    const isCommon = currentAdminView === "main";
-    const target = isCommon ? commonSettings() : currentMonth();
-    target.history = target.history || [];
+  function buildHistoryEntry(action, details, monthKey) {
     const area = details.area && details.areaKey ? { key: details.areaKey, label: details.area } : inferHistoryArea(action);
     const type = details.type || inferHistoryType(action);
     const values = inferHistoryValues(action, type);
-    target.history.unshift({
+    return {
       id: `history-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       action,
       at: nowText(),
       by: USER_NAME,
-      monthKey: isCommon ? "common" : currentMonthKey,
+      monthKey,
       areaKey: details.areaKey || area.key,
       area: details.area || area.label,
       type,
       item: details.item || inferHistoryItem(action),
       before: details.before ?? values.before,
       after: details.after ?? values.after
-    });
+    };
+  }
+
+  function recordHistory(action, details = {}) {
+    const isCommon = currentAdminView === "main";
+    const target = isCommon ? commonSettings() : currentMonth();
+    target.history = target.history || [];
+    target.history.unshift(buildHistoryEntry(action, details, isCommon ? "common" : currentMonthKey));
     target.modifiedAt = target.history[0].at;
     target.modifiedBy = USER_NAME;
   }
 
-  function setDirty(action) {
-    dirty = true;
-    if (action) recordHistory(action);
-    $("#dirtyAlert").classList.add("show");
-    renderAudit();
-    renderHistory();
+  // ───────── 공동 편성 · 저장 ─────────
+  // 프로토타입은 브라우저 저장소(localStorage)로 "다른 관리자"를 시뮬레이션한다.
+  // 실제 서비스는 서버(DB)에서 섹션 잠금·저장 버전 검사·원자적 저장을 처리해야 한다(화면설계서 '구현 범위' 참고).
+  const EDIT_LOCK_KEY = "kidkids_membership_edit_locks_v1";
+  const EDIT_LOCK_TTL = 30 * 60 * 1000;
+  const STRUCTURE_SCOPE = "__structure";
+  const SESSION_ID = (() => {
+    try {
+      let value = sessionStorage.getItem("kidkids_membership_session_v1");
+      if (!value) { value = Math.random().toString(36).slice(2, 10); sessionStorage.setItem("kidkids_membership_session_v1", value); }
+      return value;
+    } catch (error) { return `s-${Math.random().toString(36).slice(2, 10)}`; }
+  })();
+  let commonDirty = false;
+  const dirtyScopes = new Set();
+
+  function syncDirty() {
+    dirty = commonDirty || dirtyScopes.size > 0;
+    $("#dirtyAlert").classList.toggle("show", dirty);
   }
 
-  function clearDirty() {
-    dirty = false;
-    $("#dirtyAlert").classList.remove("show");
+  function readEditLocks() {
+    try { return JSON.parse(localStorage.getItem(EDIT_LOCK_KEY) || "{}") || {}; } catch (error) { return {}; }
+  }
+  function writeEditLocks(locks) {
+    try { localStorage.setItem(EDIT_LOCK_KEY, JSON.stringify(locks)); } catch (error) { /* 잠금 정보를 저장하지 못해도 편집은 계속 */ }
+  }
+  // 다른 관리자의 편집(미저장 작업) 잠금. 시연용: 주소에 ?editLock=섹션ID(또는 __structure)를 붙이면 다른 관리자가 편집 중인 상태로 간주
+  function otherAdminEditLocks(monthKey) {
+    const simulated = new URLSearchParams(location.search).get("editLock");
+    const locks = [...(readEditLocks()[monthKey] || []), ...(simulated ? [{ sectionId: simulated, by: "다른 관리자", at: Date.now() }] : [])];
+    return locks.filter(lock => lock && lock.by && lock.sid !== SESSION_ID && Date.now() - Number(lock.at || 0) < EDIT_LOCK_TTL);
+  }
+  function acquireLock(monthKey, scope) {
+    const locks = readEditLocks();
+    locks[monthKey] = (locks[monthKey] || []).filter(lock => !(lock.sid === SESSION_ID && lock.sectionId === scope) && Date.now() - Number(lock.at || 0) < EDIT_LOCK_TTL);
+    locks[monthKey].push({ sectionId: scope, by: USER_NAME, sid: SESSION_ID, at: Date.now() });
+    writeEditLocks(locks);
+  }
+  function releaseLocks(monthKey, scope) {
+    const locks = readEditLocks();
+    Object.keys(locks).forEach(key => {
+      if (monthKey && key !== monthKey) return;
+      locks[key] = (locks[key] || []).filter(lock => !(lock.sid === SESSION_ID && (!scope || lock.sectionId === scope)));
+      if (!locks[key].length) delete locks[key];
+    });
+    writeEditLocks(locks);
+  }
+  // 섹션 편집은 같은 섹션·카테고리 구성 잠금과 충돌, 카테고리·레이아웃 변경은 모든 다른 관리자 작업과 충돌
+  function lockBlockFor(scope, monthKey = currentMonthKey) {
+    const locks = otherAdminEditLocks(monthKey);
+    return scope === STRUCTURE_SCOPE ? (locks[0] || null) : (locks.find(lock => lock.sectionId === scope || lock.sectionId === STRUCTURE_SCOPE) || null);
+  }
+  function josa(word, withFinal, without) {
+    const base = String(word).replace(/\(.*\)$/, "");
+    const code = base.charCodeAt(base.length - 1) - 0xAC00;
+    return code >= 0 && code <= 11171 && code % 28 !== 0 ? withFinal : without;
+  }
+  function lockWho(lock) {
+    if (lock.by === USER_NAME) return `${lock.by}님(다른 접속)`;
+    return /관리자$/.test(lock.by) ? lock.by : `${lock.by}님`;
+  }
+  function lockScopeLabel(lock, monthKey = currentMonthKey) {
+    if (lock.sectionId === STRUCTURE_SCOPE) return "카테고리·레이아웃";
+    const section = state.months[monthKey]?.sections?.find(item => item.id === lock.sectionId);
+    return `${section?.adminName || lock.sectionId} 섹션`;
+  }
+  function editLockMessage(lock, scope, monthKey = currentMonthKey) {
+    const who = lockWho(lock);
+    const subject = `${who}${josa(who, "이", "가")}`;
+    if (scope === STRUCTURE_SCOPE) {
+      return lock.sectionId === STRUCTURE_SCOPE
+        ? `${subject} 카테고리·레이아웃을 변경 중입니다. 변경이 끝난 후 수정할 수 있습니다.`
+        : `${subject} ${lockScopeLabel(lock, monthKey)}을 편집 중이어서 카테고리·레이아웃을 수정할 수 없습니다. 편집이 끝난 후 다시 시도해 주세요.`;
+    }
+    return lock.sectionId === STRUCTURE_SCOPE
+      ? `${subject} 카테고리·레이아웃을 변경 중이어서 섹션을 수정할 수 없습니다. 변경이 끝난 후 다시 시도해 주세요.`
+      : `${subject} 이 섹션을 편집 중입니다. 편집이 끝난 후 수정할 수 있습니다.`;
+  }
+
+  function readStoredState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? normalizeState(JSON.parse(raw)) : null;
+    } catch (error) { return null; }
+  }
+
+  // 저장 대상 이외의 데이터(다른 섹션·다른 월·공통 설정)는 항상 저장소의 최신 값을 기준으로 유지
+  function commitStored(mutator, options = {}) {
+    const stored = readStoredState() || normalizeState(clone(state));
+    if (mutator(stored) === false) return false;
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(stored)); } catch (error) { console.warn("로컬 저장에 실패했습니다.", error); return false; }
+    if (options.clearContent) { dirtyScopes.clear(); releaseLocks(); }
+    adoptStored(stored);
+    syncDirty();
+    return true;
+  }
+
+  // 저장 후 화면의 데이터를 저장소 기준으로 갱신. 저장하지 않은 작업 중인 월은 작업 중인 섹션만 유지
+  function adoptStored(stored) {
+    Object.keys(stored.months).forEach(key => {
+      const memory = state.months[key];
+      const saved = stored.months[key];
+      if (key !== currentMonthKey || !dirtyScopes.size || !memory) { state.months[key] = saved; return; }
+      const savedRevs = clone(saved.sectionRevs || {});
+      if (!dirtyScopes.has(STRUCTURE_SCOPE)) {
+        memory.sections = saved.sections.map(section => dirtyScopes.has(section.id) ? (memory.sections.find(item => item.id === section.id) || section) : section);
+        memory.pageSettings.categories = clone(saved.pageSettings.categories);
+      }
+      dirtyScopes.forEach(scope => { savedRevs[scope] = memory.sectionRevs?.[scope] || 0; });
+      memory.sectionRevs = savedRevs;
+    });
+    state.liveMonthKey = stored.liveMonthKey;
+    state.appliedCommonSettings = stored.appliedCommonSettings;
+    if (!commonDirty) state.commonSettings = stored.commonSettings;
+    virtualMonthCache = null;
+  }
+
+  // 내가 편집한 섹션(들)만 저장소의 같은 월에 반영. 충돌이 있으면 저장하지 않고 충돌 정보를 반환
+  function applyOwnScopes(stored, key) {
+    const memory = state.months[key];
+    const saved = stored.months[key];
+    if (!saved) { stored.months[key] = clone(memory); return null; }
+    saved.sectionRevs = saved.sectionRevs || {};
+    const scopes = [...dirtyScopes].sort((a, b) => (a === STRUCTURE_SCOPE ? -1 : b === STRUCTURE_SCOPE ? 1 : 0));
+    for (const scope of scopes) {
+      if ((memory.sectionRevs?.[scope] || 0) !== (saved.sectionRevs[scope] || 0)) return { scope, kind: "rev" };
+      const block = scope === STRUCTURE_SCOPE ? lockBlockFor(scope, key) : otherAdminEditLocks(key).find(lock => lock.sectionId === STRUCTURE_SCOPE);
+      if (block) return { scope, kind: "lock", lock: block };
+      if (scope !== STRUCTURE_SCOPE && !saved.sections.some(section => section.id === scope)) return { scope, kind: "missing" };
+    }
+    for (const scope of scopes) {
+      if (scope === STRUCTURE_SCOPE) {
+        saved.sections = memory.sections.map(section => {
+          const original = saved.sections.find(item => item.id === section.id);
+          return original ? { ...clone(original), adminName: section.adminName, layoutTheme: section.layoutTheme, visible: section.visible } : clone(section);
+        });
+        saved.pageSettings.categories = clone(memory.pageSettings.categories);
+      } else {
+        const section = memory.sections.find(item => item.id === scope);
+        const index = saved.sections.findIndex(item => item.id === scope);
+        if (section && index >= 0) saved.sections[index] = { ...clone(section), adminName: saved.sections[index].adminName, layoutTheme: saved.sections[index].layoutTheme };
+      }
+      saved.sectionRevs[scope] = (saved.sectionRevs[scope] || 0) + 1;
+    }
+    mergeMonthHistory(saved, memory);
+    return null;
+  }
+
+  function mergeMonthHistory(saved, memory) {
+    const known = new Set((saved.history || []).map(entry => entry.id));
+    saved.history = [...(memory.history || []).filter(entry => !known.has(entry.id)), ...(saved.history || [])];
+    saved.modifiedAt = memory.modifiedAt;
+    saved.modifiedBy = memory.modifiedBy;
+  }
+
+  // 월 전체 편성을 교체(편성 불러오기). 모든 섹션·구성의 저장 버전을 올려 다른 관리자의 저장이 충돌로 처리되게 함
+  function replaceWholeMonth(stored, key, memory) {
+    const saved = stored.months[key];
+    if (!saved) { stored.months[key] = clone(memory); return; }
+    saved.sections = clone(memory.sections);
+    saved.pageSettings.categories = clone(memory.pageSettings.categories);
+    saved.sectionRevs = saved.sectionRevs || {};
+    [...saved.sections.map(section => section.id), STRUCTURE_SCOPE].forEach(id => { saved.sectionRevs[id] = (saved.sectionRevs[id] || 0) + 1; });
+    mergeMonthHistory(saved, memory);
+    if (!saved.published) saved.status = "draft";
+  }
+
+  function scopeLabel(scope, monthKey = currentMonthKey) {
+    if (scope === STRUCTURE_SCOPE) return "카테고리·레이아웃";
+    const section = state.months[monthKey]?.sections?.find(item => item.id === scope);
+    return `${section?.adminName || scope} 섹션`;
+  }
+
+  // 저장하지 않은 변경을 버리고 저장소의 최신 내용으로 되돌림
+  function discardScope(scope, monthKey = currentMonthKey) {
+    const saved = readStoredState()?.months?.[monthKey];
+    const memory = state.months[monthKey];
+    if (saved && memory) {
+      memory.sectionRevs = memory.sectionRevs || {};
+      if (scope === STRUCTURE_SCOPE) {
+        memory.sections = clone(saved.sections);
+        memory.pageSettings.categories = clone(saved.pageSettings.categories);
+      } else {
+        const original = saved.sections.find(item => item.id === scope);
+        const index = memory.sections.findIndex(item => item.id === scope);
+        if (original) { if (index >= 0) memory.sections[index] = clone(original); else memory.sections.push(clone(original)); }
+      }
+      memory.sectionRevs[scope] = saved.sectionRevs?.[scope] || 0;
+      memory.history = clone(saved.history || []);
+    }
+    dirtyScopes.delete(scope);
+    releaseLocks(monthKey, scope);
+    syncDirty();
+  }
+
+  function rejectBlockedEdit(scope, lock) {
+    discardScope(scope);
+    renderAll();
+    toast(editLockMessage(lock, scope), "error");
+  }
+
+  async function handleSaveConflict(conflict) {
+    const label = scopeLabel(conflict.scope);
+    if (conflict.kind === "lock") {
+      await confirmAction({ title: "저장할 수 없습니다", body: `${editLockMessage(conflict.lock, conflict.scope)}\n저장하지 않은 변경사항은 그대로 유지됩니다.`, okText: "확인", hideCancel: true });
+      return;
+    }
+    if (conflict.kind === "missing") {
+      await confirmAction({ title: "저장할 수 없습니다", body: `다른 관리자가 ${label}을 삭제했습니다.\n최신 편성을 불러옵니다.`, okText: "확인", hideCancel: true });
+      discardScope(conflict.scope);
+      renderAll();
+      return;
+    }
+    const accepted = await confirmAction({
+      title: "저장할 수 없습니다",
+      body: `다른 관리자가 ${label}을 먼저 저장했습니다.\n내 변경사항이 저장된 내용을 덮어쓰지 않도록 저장을 중단했습니다. 최신 내용을 불러온 뒤 다시 수정해 주세요.`,
+      okText: "최신 내용 불러오기"
+    });
+    if (!accepted) return;
+    discardScope(conflict.scope);
+    renderAll();
+    toast("최신 내용을 불러왔습니다.", "success");
+  }
+
+  // 다른 접속에서 편성이 저장·잠금되면 화면을 다시 계산. 작업 중인 섹션은 유지
+  function refreshFromStorage() {
+    const stored = readStoredState();
+    if (!stored) return;
+    adoptStored(stored);
+    renderStatus();
+    if (currentAdminView === "content") {
+      renderSections();
+      renderSectionExposureSettings();
+      renderTable();
+      renderThemeManager();
+    }
+    if (currentAdminView === "home") renderHomeDashboard();
+  }
+
+  // 편집 범위(scope): 콘텐츠 편성관리는 섹션 단위, 카테고리·레이아웃은 별도 범위. 공통 설정은 별도로 관리
+  function setDirty(action, forcedScope) {
+    if (currentAdminView === "content") {
+      const scope = forcedScope || (contentStructureOpen ? STRUCTURE_SCOPE : currentSectionId);
+      if (!dirtyScopes.has(scope)) {
+        const block = lockBlockFor(scope);
+        if (block) { rejectBlockedEdit(scope, block); return false; }
+      }
+      dirtyScopes.add(scope);
+      acquireLock(currentMonthKey, scope);
+    } else {
+      commonDirty = true;
+    }
+    if (action) recordHistory(action);
+    syncDirty();
+    renderStatus();
+    renderAudit();
+    renderHistory();
+    return true;
+  }
+
+  function clearDirty(kind) {
+    if (!kind || kind === "content") { dirtyScopes.clear(); releaseLocks(); }
+    if (!kind || kind === "common") commonDirty = false;
+    syncDirty();
   }
 
   function toast(message, type) {
@@ -680,8 +962,9 @@
     setTimeout(() => element.remove(), 3200);
   }
 
-  function confirmAction({ title, body, okText = "확인", danger = false }) {
+  function confirmAction({ title, body, okText = "확인", danger = false, hideCancel = false }) {
     $("#confirmTitle").textContent = title;
+    $("#confirmCancel").hidden = hideCancel;
     $("#confirmBody").textContent = body;
     $("#confirmOk").textContent = okText;
     $("#confirmOk").className = danger ? "btn danger" : "btn primary";
@@ -697,23 +980,137 @@
     pendingConfirmResolve = null;
   }
 
-  function renderMonthOptions() {
-    const options = Object.keys(state.months).sort().map(key => `<option value="${key}" ${key === currentMonthKey ? "selected" : ""}>${formatMonth(key)}</option>`).join("");
-    $("#monthSelect").innerHTML = options;
+  // ───────── 월 상태 · 월 선택 ─────────
+  // 상태 기준(홈 월별 편성 현황과 공통)
+  //  연·월은 편성 관리 기준일 뿐 실제 날짜와 무관. 운영 중인 월은 항상 1개(state.liveMonthKey)
+  //  미편성: 편성 데이터 없음 / 임시저장: 발행한 적 없는 월 / 운영 중: 현재 Front에 노출 중인 월
+  //  운영 종료: 발행한 적이 있으나 다른 월 발행으로 운영이 끝난 월
+  const MONTH_STATUS_LABELS = { missing: "미편성", draft: "임시저장", live: "운영 중", ended: "운영 종료" };
+
+  function monthLifecycle(key) {
+    const month = state.months[key];
+    if (!month) return "missing";
+    if (key === state.liveMonthKey && month.published?.sections) return "live";
+    if (month.published?.sections) return "ended";
+    return "draft";
+  }
+
+  function monthStatusMeta(key) {
+    const lifecycle = monthLifecycle(key);
+    return { key: lifecycle, label: MONTH_STATUS_LABELS[lifecycle] };
+  }
+
+  function isMonthReadOnly(key) { return monthLifecycle(key) === "ended"; }
+
+  // 발행 후 수정한 내용이 있는지(저장 전 변경 포함)
+  function hasUnpublishedChanges(month) {
+    if (!month?.published?.sections) return false;
+    return JSON.stringify([month.sections, month.pageSettings.categories]) !== JSON.stringify([month.published.sections, month.published.categories]);
+  }
+
+  // 월 선택만으로는 편성 데이터를 만들지 않는다. 미편성 월은 저장하지 않는 임시 구성으로 화면만 표시
+  function buildEmptyMonth(key) {
+    const keys = Object.keys(state.months).sort();
+    const baseKey = [...keys].reverse().find(item => item < key) || keys.at(-1);
+    const base = state.months[baseKey];
+    return {
+      status: "draft",
+      pageSettings: { ...clone(commonPageSettings()), categories: clone(base.pageSettings.categories) },
+      sections: base.sections.map(section => ({ ...clone(section), items: [], ...(section.id === "solution" ? { themeGroups: [] } : {}) })),
+      modifiedAt: "", modifiedBy: "",
+      history: []
+    };
+  }
+
+  function virtualMonth(key) {
+    if (virtualMonthCache?.key !== key) virtualMonthCache = { key, month: buildEmptyMonth(key) };
+    return virtualMonthCache.month;
+  }
+
+  function materializeCurrentMonth() {
+    if (state.months[currentMonthKey]) return state.months[currentMonthKey];
+    const month = virtualMonth(currentMonthKey);
+    month.modifiedAt = nowText();
+    month.modifiedBy = USER_NAME;
+    state.months[currentMonthKey] = month;
+    return month;
+  }
+
+  function selectMonthKey(key, keepSection = false) {
+    virtualMonthCache = null;
+    currentMonthKey = key;
+    monthPickerYear = Number(key.slice(0, 4));
+    currentSectionId = keepSection && currentMonth().sections.some(section => section.id === currentSectionId)
+      ? currentSectionId
+      : currentMonth().sections[0].id;
+  }
+
+  function renderMonthPicker() {
+    $("#monthPickerYear").textContent = String(monthPickerYear);
+    $("#monthPickerGrid").innerHTML = Array.from({ length: 12 }, (_, index) => {
+      const key = `${monthPickerYear}-${String(index + 1).padStart(2, "0")}`;
+      const meta = monthStatusMeta(key);
+      const selected = key === currentMonthKey;
+      const pending = meta.key === "live" && hasUnpublishedChanges(state.months[key]);
+      return `<button type="button" class="month-btn ${meta.key}${selected ? " selected" : ""}" data-month-key="${key}" aria-pressed="${selected}" title="${monthPickerYear}년 ${index + 1}월 · ${meta.label}${pending ? " · 미발행 수정사항 있음" : ""}">
+        <strong>${index + 1}월</strong><span class="month-state">${meta.label}</span>${pending ? '<i class="month-dot" aria-hidden="true"></i>' : ""}
+      </button>`;
+    }).join("");
   }
 
   function renderStatus() {
-    const published = currentMonth().status === "published";
+    const meta = monthStatusMeta(currentMonthKey);
     const badge = $("#monthStatus");
-    badge.className = `status-pill ${published ? "published" : "draft"}`;
-    badge.textContent = published ? "발행중" : "임시저장";
+    badge.className = `status-pill ${meta.key}`;
+    badge.textContent = meta.label;
+    $("#monthPendingBadge").hidden = !(meta.key === "live" && hasUnpublishedChanges(state.months[currentMonthKey]));
+    renderMonthPicker();
+    renderMonthActions();
+    applyMonthMode();
   }
 
-  function monthStatusMeta(month) {
-    if (!month) return { key: "missing", label: "미생성" };
-    return month.status === "published"
-      ? { key: "published", label: "발행" }
-      : { key: "draft", label: "임시저장" };
+  // 선택한 월의 상태에 따라 상단 버튼 활성화
+  function renderMonthActions() {
+    if (currentAdminView !== "content" || historyViewOpen) {
+      ["#copyMonthBtn", "#previewBtn", "#saveDraftBtn", "#publishBtn"].forEach(selector => { $(selector).disabled = false; $(selector).title = ""; $(selector).hidden = false; });
+      return;
+    }
+    const lifecycle = monthLifecycle(currentMonthKey);
+    const missing = lifecycle === "missing";
+    const ended = lifecycle === "ended";
+    const set = (selector, disabled, reason) => { $(selector).disabled = disabled; $(selector).title = disabled ? reason : ""; };
+    set("#copyMonthBtn", ended, "운영이 종료된 월에서는 편성을 불러올 수 없습니다.");
+    set("#previewBtn", missing, "편성이 없는 월은 미리볼 수 없습니다.");
+    set("#saveDraftBtn", missing || ended, missing ? "신규 편성을 생성한 후 저장할 수 있습니다." : "운영이 종료된 월은 수정할 수 없습니다.");
+    set("#publishBtn", missing || ended, missing ? "신규 편성을 생성한 후 발행할 수 있습니다." : "운영이 종료된 월은 발행할 수 없습니다.");
+    $("#publishBtn").textContent = lifecycle === "live" ? "재발행" : "발행";
+    // 운영 종료 월은 미리보기만 제공(불러오기·임시저장·발행 버튼 미노출)
+    ["#copyMonthBtn", "#saveDraftBtn", "#publishBtn"].forEach(selector => { $(selector).hidden = ended; });
+    $("#previewBtn").hidden = false;
+  }
+
+  // 미편성 월: 신규 편성 생성 안내 / 운영 종료 월: 읽기 전용
+  function applyMonthMode() {
+    const content = currentAdminView === "content" && !historyViewOpen;
+    const lifecycle = monthLifecycle(currentMonthKey);
+    const empty = content && lifecycle === "missing";
+    const readOnly = content && lifecycle === "ended";
+    document.body.classList.toggle("month-empty", empty);
+    document.body.classList.toggle("month-readonly", readOnly);
+    $("#monthEmptyState").hidden = !empty;
+    $("#monthReadonlyNote").hidden = !readOnly;
+    // 다른 관리자가 같은 섹션(또는 카테고리·레이아웃)을 편집 중이면 읽기 전용
+    const editBlock = content && !readOnly && !empty ? lockBlockFor(contentStructureOpen ? STRUCTURE_SCOPE : currentSectionId) : null;
+    $("#editLockNote").hidden = !editBlock;
+    if (editBlock) $("#editLockNote").textContent = editLockMessage(editBlock, contentStructureOpen ? STRUCTURE_SCOPE : currentSectionId);
+    $("#contentManagementView").inert = readOnly || Boolean(editBlock);
+    $("#openStructureBtn").disabled = false;
+    const backup = readOnly ? currentMonth().unpublishedDraft : null;
+    $("#monthReadonlyBackup").textContent = backup ? ` 운영 종료 당시 미발행 작업본(${backup.savedAt} · ${backup.savedBy})은 Front에 반영되지 않고 별도 기록으로 보존되어 있습니다.` : "";
+    if (!empty) return;
+    $("#monthEmptyTitle").textContent = `${formatMonth(currentMonthKey)} 편성이 아직 없습니다.`;
+    $("#monthEmptyText").textContent = "신규 편성을 생성하면 이전 월의 카테고리·섹션 구성으로 시작합니다. 이전에 발행한 편성은 [편성 불러오기]로 가져올 수 있습니다.";
+    $("#createMonthBtn").hidden = false;
   }
 
   function sectionContentCount(section) {
@@ -731,37 +1128,11 @@
     };
   }
 
-  function homeTodoItems(monthKey) {
-    const month = state.months[monthKey];
-    const appliedCommon = state.appliedCommonSettings || commonSettings();
-    const pageSettings = appliedCommon.pageSettings || commonPageSettings();
-    const items = [];
-    const push = (priority, title, description, view, panel = "", targetMonth = "") => items.push({ priority, title, description, view, panel, targetMonth });
-    const visibleHeroes = (pageSettings.heroBanners || []).filter(banner => banner.visible !== false);
-    const imageMissing = visibleHeroes.filter(banner => !banner.image).length;
-    if (!visibleHeroes.length) push(1, "노출 중인 히어로 배너가 없습니다.", "Front 상단에 노출할 배너를 확인해주세요.", "main", "mainHeroSettings");
-    if (imageMissing) push(1, "이미지가 등록되지 않은 배너가 있습니다.", `노출 ON 배너 ${imageMissing}개의 이미지를 등록해주세요.`, "main", "mainHeroSettings");
-    if (month) {
-      const emptyVisibleSections = (month.sections || []).filter(section => section.visible !== false && sectionContentCount(section) === 0);
-      if (emptyVisibleSections.length) push(1, "콘텐츠가 없는 노출 섹션이 있습니다.", `${emptyVisibleSections.length}개 섹션의 편성 콘텐츠를 확인해주세요.`, "content", emptyVisibleSections[0].id, monthKey);
-      if (month.status !== "published") push(2, "발행되지 않은 편성이 있습니다.", `${formatMonth(monthKey)} 편성이 임시저장 상태입니다.`, "content", "", monthKey);
-    }
-    const nextKey = monthOffset(monthKey, 1);
-    if (!state.months[nextKey]) push(2, "다음 달 편성을 준비해주세요.", `${formatMonth(nextKey)} 편성이 아직 생성되지 않았습니다.`, "content", "", nextKey);
-    if (pageSettings.promotion?.common?.visible === false) push(3, "하단 프로모션이 현재 노출되지 않고 있습니다.", "필요한 경우 공통 설정에서 노출 상태를 변경해주세요.", "main", "promotionSettings");
-    return items.sort((a, b) => a.priority - b.priority).slice(0, 4);
-  }
-
   function navigateFromHome(view, panel = "", targetMonth = "") {
     if (view === "history") { openHistoryView(); return; }
     historyViewOpen = false;
     if (view === "content" && targetMonth) {
-      if (state.months[targetMonth]) {
-        currentMonthKey = targetMonth;
-        currentSectionId = state.months[targetMonth].sections[0].id;
-      } else {
-        toast(`${formatMonth(targetMonth)} 편성은 아직 생성되지 않았습니다. 신규 월 편성을 생성해주세요.`, "error");
-      }
+      selectMonthKey(targetMonth);
     }
     if (view === "main" && mainPanelMeta[panel]) {
       activeMainPanelId = panel;
@@ -770,7 +1141,7 @@
     }
     if (view === "content") {
       contentDestination = "section";
-      if (panel && (state.months[currentMonthKey]?.sections || []).some(section => section.id === panel)) currentSectionId = panel;
+      if (panel && currentMonth().sections.some(section => section.id === panel)) currentSectionId = panel;
     }
     currentAdminView = view;
     activeThemeId = null;
@@ -787,10 +1158,10 @@
 
   function renderHomeDashboard() {
     if (currentAdminView !== "home" || historyViewOpen) return;
-    const monthKey = calendarMonthKey;
+    const monthKey = state.liveMonthKey || calendarMonthKey;
     const month = state.months[monthKey];
     const summary = monthDashboardSummary(month);
-    const status = monthStatusMeta(month);
+    const status = monthStatusMeta(monthKey);
     $("#homeCurrentMonth").textContent = formatMonth(monthKey);
     $("#homeCurrentStatus").className = `home-status-chip ${status.key}`;
     $("#homeCurrentStatus").textContent = status.label;
@@ -798,21 +1169,13 @@
     $("#homeLastModifiedBy").textContent = month?.modifiedBy ? `수정자 ${month.modifiedBy}` : "수정 이력 없음";
     $("#homeCurrentContentCount").textContent = `${summary.contentCount}개`;
 
-    const todoItems = homeTodoItems(monthKey);
-    $("#homeTodoList").innerHTML = todoItems.length ? todoItems.map(item => `
-      <div class="home-todo-item ${item.priority === 1 ? "critical" : item.priority === 3 ? "info" : ""}">
-        <span class="home-todo-icon">${item.priority === 1 ? "!" : item.priority === 2 ? "↗" : "i"}</span>
-        <div class="home-todo-copy"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.description)}</span></div>
-        <button class="btn small" type="button" data-home-view="${item.view}" data-home-panel="${item.panel}" data-home-month="${item.targetMonth}">확인</button>
-      </div>`).join("") : '<div class="home-todo-empty">현재 확인이 필요한 운영 항목이 없습니다.</div>';
-
     $("#homeDashboardYear").textContent = String(homeDashboardYear);
     $("#homeMonthGrid").innerHTML = Array.from({ length: 12 }, (_, index) => {
       const key = `${homeDashboardYear}-${String(index + 1).padStart(2, "0")}`;
       const target = state.months[key];
-      const meta = monthStatusMeta(target);
+      const meta = monthStatusMeta(key);
       const targetSummary = monthDashboardSummary(target);
-      return `<button class="home-month-item${key === calendarMonthKey ? " current" : ""}" type="button" data-home-month-card="${key}">
+      return `<button class="home-month-item${key === state.liveMonthKey ? " current" : ""}" type="button" data-home-month-card="${key}">
         <strong>${index + 1}월</strong><span class="home-month-status ${meta.key}">${meta.label}</span>
         <span class="home-month-meta"><span>콘텐츠 ${targetSummary.contentCount}개</span><span>섹션 ${targetSummary.filledCount}/${targetSummary.visibleCount}</span></span>
       </button>`;
@@ -850,28 +1213,23 @@
       <div class="home-history-row"><strong title="${escapeHtml(item.action)}">${escapeHtml(item.action)}</strong><span><time>${escapeHtml(item.at)}</time><em>${escapeHtml(item.by)}</em></span></div>`).join("")
       : '<div class="home-history-empty">최근 변경 이력이 없습니다.</div>';
 
-    $$('[data-home-view]').forEach(button => button.addEventListener("click", () => navigateFromHome(button.dataset.homeView, button.dataset.homePanel, button.dataset.homeMonth)));
     $$('[data-home-month-card]').forEach(button => button.addEventListener("click", () => {
-      const key = button.dataset.homeMonthCard;
-      if (!state.months[key]) {
-        toast(`${formatMonth(key)} 편성은 아직 생성되지 않았습니다. 콘텐츠 편성관리에서 신규 월 편성을 생성해주세요.`, "error");
-        return;
-      }
-      navigateFromHome("content", "", key);
+      navigateFromHome("content", "", button.dataset.homeMonthCard);
     }));
   }
 
   function renderSections() {
     const month = currentMonth();
     $("#sectionTotal").textContent = `${month.sections.length}개`;
+    const editingLocks = otherAdminEditLocks(currentMonthKey);
     $("#sectionList").innerHTML = month.sections.map((section, index) => `
-      <button class="section-item ${section.id === currentSectionId ? "active" : ""} ${section.visible ? "" : "section-off"}" data-section-id="${escapeHtml(section.id)}" title="Front 타이틀: ${escapeHtml(section.displayTitle)}">
+      <button class="section-item ${section.id === currentSectionId && !contentStructureOpen ? "active" : ""} ${section.visible ? "" : "section-off"}" data-section-id="${escapeHtml(section.id)}" title="Front 타이틀: ${escapeHtml(section.displayTitle)}">
         <span class="section-index">${String(index + 1).padStart(2, "0")}</span>
-        <span class="section-name">${escapeHtml(section.adminName)}</span>
+        <span class="section-name">${escapeHtml(section.adminName)}${editingLocks.some(lock => lock.sectionId === section.id) ? '<em class="section-lock">편집 중</em>' : ""}</span>
         <span class="section-item-count">${section.visible ? (isThemeGroupSection(section) ? `${(section.themeGroups || []).length}테마` : section.items.length) : "OFF"}</span>
       </button>
     `).join("");
-    $$(".section-item").forEach(button => button.addEventListener("click", () => switchSection(button.dataset.sectionId)));
+    $$("#sectionList .section-item").forEach(button => button.addEventListener("click", () => switchSection(button.dataset.sectionId)));
   }
 
   function updateCopyCounter(input) {
@@ -905,7 +1263,6 @@
 
   const mainPanelMeta = {
     mainHeroSettings: { title: "히어로 배너", description: "등록된 히어로 배너의 순서와 노출 상태를 관리합니다." },
-    sectionLayoutSettings: { title: "카테고리·섹션", description: "상단 카테고리와 연결 섹션, 레이아웃을 관리합니다." },
     programMenuSettings: { title: "프로그램 메뉴", description: "프로그램 바로가기 메뉴와 노출 순서를 관리합니다." },
     promotionSettings: { title: "하단 프로모션", description: "하단 프로모션 유형과 이미지, URL, 노출 상태를 관리합니다." },
     guestSettings: { title: "비회원 화면", description: "비회원에게 보여줄 콘텐츠 미리보기와 자주 묻는 질문을 관리합니다." }
@@ -923,10 +1280,13 @@
     const guest = commonSettings().guest;
     const rows = guestService.composeCards(guest, guestService.readApplied(state).latest);
     $("#guestAddClipBtn").disabled = guest.items.length + guest.replacements.length >= guestService.cardLimit;
+    $("#guestPreviewCount").textContent = `맛보기 ${rows.filter(row => guestService.isPreview(guest, row.item)).length}/${guestService.previewLimit}`;
     $("#guestClipList").innerHTML = rows.map(({ item, kind, index }, position) => {
       const thumb = guestService.imageUrl(item.thumbnail);
       const editLabel = kind === "pinned" ? "고정" : kind === "replacement" ? "교체됨" : "자동";
       const editButton = `<button class="btn small" type="button" data-guest-edit="${position}">교체</button>`;
+      const previewOn = guestService.isPreview(guest, item);
+      const previewControl = `<label class="guest-preview-toggle" title="켜면 비회원이 이 카드를 눌러 상세까지 볼 수 있습니다."><span class="toggle"><input type="checkbox" data-guest-preview="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.displayTitle || item.title)} 맛보기 허용" ${previewOn ? "checked" : ""} /><span class="toggle-track"></span></span><span>맛보기 허용</span></label>${previewOn ? '<span class="guest-preview-chip">맛보기</span>' : ""}`;
       const reset = kind === "replacement"
         ? `<button class="btn small" type="button" data-guest-list="replacements" data-index="${index}" data-change="remove">자동으로 복원</button>`
         : "";
@@ -934,7 +1294,7 @@
         <span>${position + 1}</span>
         ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" />` : '<span class="guest-thumb-placeholder"></span>'}
         <div><strong>${escapeHtml(item.displayTitle || item.title)}</strong><small>${editLabel} · 클립 ID ${escapeHtml(item.id)}</small></div>
-        <div class="guest-row-actions">${editButton}${reset}
+        <div class="guest-row-actions">${previewControl}${editButton}${reset}
           ${kind === "pinned" ? guestItemActions(index, guest.items.length, "items", `${position + 1}번 콘텐츠`) : ""}
         </div>
       </div>`;
@@ -954,9 +1314,28 @@
     </div>`).join("") || '<p class="guest-empty">등록한 질문이 없습니다.</p>';
   }
 
+  // 목록에서 맛보기 허용 ON/OFF. 한도(3개)를 넘기면 켜지 않음
+  function toggleGuestPreview(clipId, on, input) {
+    const guest = commonSettings().guest;
+    const rows = guestService.composeCards(guest, guestService.readApplied(state).latest);
+    const row = rows.find(candidate => String(candidate.item.id) === String(clipId));
+    if (!row) return;
+    const shown = rows.filter(candidate => guestService.isPreview(guest, candidate.item)).length;
+    if (on && shown >= guestService.previewLimit) {
+      input.checked = false;
+      toast(`맛보기는 최대 ${guestService.previewLimit}개까지 설정할 수 있습니다. 다른 카드의 맛보기를 먼저 해제해 주세요.`, "error");
+      return;
+    }
+    guest.previews = guest.previews.filter(id => id !== String(clipId));
+    if (on) guest.previews.push(String(clipId));
+    setDirty(`비회원 ‘${row.item.displayTitle || row.item.title}’ 맛보기 노출 ${on ? "ON" : "OFF"}`);
+    renderGuestSettings();
+  }
+
   function bindGuestSettings() {
     $("#guestSettings").addEventListener("change", event => {
       const input = event.target;
+      if (input.dataset.guestPreview !== undefined) { toggleGuestPreview(input.dataset.guestPreview, input.checked, input); return; }
       const field = input.dataset.faqField;
       if (!field) return;
       const faq = commonSettings().guest.faqs[Number(input.closest("[data-guest-faq]").dataset.guestFaq)];
@@ -972,6 +1351,10 @@
       const index = Number(button.dataset.index);
       const list = commonSettings().guest[guestList];
       const label = guestList === "faqs" ? "자주 묻는 질문" : "콘텐츠";
+      if (change === "remove" && guestList !== "faqs") {
+        const gone = guestList === "replacements" ? list[index].item : list[index];
+        commonSettings().guest.previews = commonSettings().guest.previews.filter(id => id !== String(gone.id));
+      }
       if (change === "remove") list.splice(index, 1);
       else {
         const target = index + (change === "up" ? -1 : 1);
@@ -1040,14 +1423,10 @@
     document.body.classList.toggle("history-mode", historyViewOpen);
     document.body.classList.toggle("main-mode", isMain && !historyViewOpen);
     document.body.classList.toggle("content-mode", isContent && !historyViewOpen);
-    $("#operationTitle").textContent = historyViewOpen ? "멤버십전용관 변경 이력" : isHome ? "멤버십전용관 편성 관리 - 홈" : isStats ? "멤버십전용관 통계" : isMain ? "멤버십전용관 공통 설정" : "멤버십전용관 콘텐츠 편성 관리";
+    const viewName = historyViewOpen ? "변경 이력" : isHome ? "홈" : isStats ? "통계" : isMain ? "공통 설정" : "콘텐츠 편성관리";
+    $("#operationTitle").textContent = viewName;
+    $("#breadcrumbCurrent").textContent = viewName;
     $("#copyMonthLabel").textContent = "편성 불러오기";
-    const scopeBadge = $("#managementScopeBadge");
-    scopeBadge.hidden = historyViewOpen || isStats || isMain || isHome;
-    scopeBadge.className = `management-scope-badge ${isMain ? "common" : "monthly"}`;
-    scopeBadge.innerHTML = isMain
-      ? "<strong>공통 설정</strong><span>연·월과 무관</span>"
-      : `<strong>${formatMonth(currentMonthKey)}</strong><span>월별 편성</span>`;
     $("#saveDraftBtn").lastChild.textContent = isMain ? " 공통 설정 저장" : " 임시저장";
     $("#publishBtn").textContent = isMain ? "공통 설정 적용" : "발행";
     const operationDescription = $("#operationDescription");
@@ -1058,10 +1437,11 @@
       : isStats
       ? "멤버십전용관의 방문·콘텐츠 성과와 멤버십 전환을 조회합니다."
       : isMain
-      ? "연·월과 무관한 히어로·카테고리·섹션 구조·프로그램 메뉴·하단 프로모션·비회원 화면을 관리합니다."
-      : "연·월별 섹션 문구와 콘텐츠를 편성하고 다른 월로 복사·발행합니다.";
+      ? "연·월과 무관한 히어로·프로그램 메뉴·하단 프로모션·비회원 화면을 관리합니다."
+      : "연·월별 카테고리·섹션 구성과 문구, 콘텐츠를 편성하고 발행합니다.";
     if (isMain && !historyViewOpen) renderMainPanel();
     if (isHome && !historyViewOpen) renderHomeDashboard();
+    renderStatus();
   }
 
   function renderHeroBannerManager() {
@@ -1145,9 +1525,9 @@
     return `<span class="theme-icon ${escapeHtml(theme.id)}">${blocks}</span>`;
   }
 
-  function syncNavigationRows() {
-    const settings = commonPageSettings();
-    const sections = commonSections();
+  function syncMonthNavigation(month) {
+    const settings = month.pageSettings;
+    const sections = month.sections || [];
     const categories = settings.categories || [];
     const topCategory = categories.find(category => category.targetSectionId === "top") || { id: `category-top-${Date.now()}`, label: "전체", targetSectionId: "top", visible: true };
     const unused = categories.filter(category => category !== topCategory);
@@ -1161,6 +1541,10 @@
     });
     settings.categories = [topCategory, ...linked];
     return settings.categories;
+  }
+
+  function syncNavigationRows() {
+    return syncMonthNavigation(currentMonth());
   }
 
   function previewCardsMarkup(theme) {
@@ -1188,9 +1572,10 @@
   }
 
   function renderSectionLayouts() {
-    const sections = commonSections();
+    const sections = monthSections();
     const categories = syncNavigationRows();
     const topCategory = categories[0];
+    $("#structureMonthChip").textContent = formatMonth(currentMonthKey);
     const themeOptions = selected => layoutThemes.map(theme => `<option value="${theme.id}" ${theme.id === selected ? "selected" : ""}>${escapeHtml(theme.label)}</option>`).join("");
     const sectionOptions = selected => sections.map(section => `<option value="${escapeHtml(section.id)}" ${section.id === selected ? "selected" : ""}>${escapeHtml(section.adminName)}</option>`).join("");
 
@@ -1213,7 +1598,7 @@
           <select class="copy-input" data-layout-theme="${escapeHtml(section.id)}" aria-label="레이아웃 테마">${themeOptions(section.layoutTheme)}</select>
           <label class="layout-visible"><span class="toggle"><input type="checkbox" data-category-visible="${escapeHtml(category.id)}" ${category.visible ? "checked" : ""} /><span class="toggle-track"></span></span><span>${category.visible ? "ON" : "OFF"}</span></label>
           <label class="layout-visible"><span class="toggle"><input type="checkbox" data-layout-visible="${escapeHtml(section.id)}" ${section.visible ? "checked" : ""} /><span class="toggle-track"></span></span><span>${section.visible ? "ON" : "OFF"}</span></label>
-          <div class="layout-actions"><button class="btn small preview-layout-btn" data-layout-preview="${escapeHtml(section.id)}">미리보기</button><button class="btn small danger" data-layout-delete="${escapeHtml(section.id)}" ${sectionContentCountAcrossMonths(section.id) ? "disabled" : ""} title="${sectionContentCountAcrossMonths(section.id) ? "월별 편성 콘텐츠가 있어 삭제할 수 없습니다." : "모든 월에서 비어 있는 공통 섹션을 삭제합니다."}">삭제</button></div>
+          <div class="layout-actions"><button class="btn small preview-layout-btn" data-layout-preview="${escapeHtml(section.id)}">미리보기</button><button class="btn small danger" data-layout-delete="${escapeHtml(section.id)}" ${sectionContentCount(section) ? "disabled" : ""} title="${sectionContentCount(section) ? "이 월에 편성된 콘텐츠가 있어 삭제할 수 없습니다." : "이 월에서 비어 있는 섹션을 삭제합니다."}">삭제</button></div>
         </article>`;
       }).join("")}`;
 
@@ -1243,8 +1628,8 @@
     $$('[data-layout-theme]').forEach(select => select.addEventListener("change", () => {
       const section = sections.find(item => item.id === select.dataset.layoutTheme);
       section.layoutTheme = select.value;
-      syncAllMonthsToCommonStructure();
       setDirty(`‘${section.adminName}’ 레이아웃 테마 변경`);
+      renderSectionExposureSettings();
       openLayoutPreview(section.layoutTheme, section.id);
     }));
     $$('[data-layout-preview]').forEach(button => button.addEventListener("click", () => {
@@ -1254,7 +1639,6 @@
     $$('[data-layout-visible]').forEach(input => input.addEventListener("change", () => {
       const section = sections.find(item => item.id === input.dataset.layoutVisible);
       section.visible = input.checked;
-      syncAllMonthsToCommonStructure();
       setDirty(`‘${section.adminName}’ 섹션 노출 ${input.checked ? "ON" : "OFF"}`);
       renderSectionLayouts();
       renderSections();
@@ -1274,8 +1658,7 @@
         const [moved] = sections.splice(fromIndex, 1);
         sections.splice(toIndex, 0, moved);
         const categoryByTarget = new Map(categories.map(category => [category.targetSectionId, category]));
-        commonPageSettings().categories = [categories[0], ...sections.map(section => categoryByTarget.get(section.id))];
-        syncAllMonthsToCommonStructure();
+        currentMonth().pageSettings.categories = [categories[0], ...sections.map(section => categoryByTarget.get(section.id))];
         setDirty("상단 카테고리와 Front 섹션 순서 변경");
         renderSectionLayouts();
         renderSections();
@@ -1413,6 +1796,27 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function renderSectionBadges(section) {
+    const selected = section.badges || [];
+    $$("[data-section-badge]").forEach(button => {
+      const on = selected.includes(button.dataset.sectionBadge);
+      button.classList.toggle("on", on);
+      button.classList.toggle("limit", !on && selected.length >= SECTION_BADGE_LIMIT);
+      button.setAttribute("aria-pressed", String(on));
+    });
+  }
+
+  function toggleSectionBadge(label) {
+    const section = currentSection();
+    const selected = section.badges || [];
+    const on = selected.includes(label);
+    if (!on && selected.length >= SECTION_BADGE_LIMIT) { toast(`배지/라벨은 최대 ${SECTION_BADGE_LIMIT}개까지 선택할 수 있습니다.`, "error"); return; }
+    section.badges = SECTION_BADGES.filter(item => item === label ? !on : selected.includes(item));
+    recordHistory("섹션 배지 변경", { before: selected.join(", ") || "-", after: section.badges.join(", ") || "-" });
+    renderSectionBadges(section);
+    setDirty();
+  }
+
   function renderSectionExposureSettings() {
     const section = currentSection();
     currentSectionId = section.id;
@@ -1421,19 +1825,18 @@
     $("#selectedAdminName").textContent = section.adminName;
     setCopyValue("sectionDisplayTitleInput", section.displayTitle);
     setCopyValue("sectionSubtitleInput", section.subtitle);
-    setCopyValue("sectionBadgeInput", section.badge);
-    setCopyValue("sectionCtaInput", section.ctaLabel);
+    renderSectionBadges(section);
     $("#sectionVisibleInput").checked = section.visible;
     $("#sectionVisibleLabel").textContent = section.visible ? "ON" : "OFF";
     const deleteButton = $("#deleteCurrentSectionBtn");
-    const totalContentCount = sectionContentCountAcrossMonths(section.id);
-    const canDelete = commonSections().length > 1 && totalContentCount === 0;
+    const totalContentCount = sectionContentCount(section);
+    const canDelete = monthSections().length > 1 && totalContentCount === 0;
     deleteButton.disabled = !canDelete;
-    deleteButton.title = commonSections().length <= 1
+    deleteButton.title = monthSections().length <= 1
       ? "마지막 섹션은 삭제할 수 없습니다."
       : totalContentCount
-        ? `전체 월에 편성된 콘텐츠 ${totalContentCount}건을 먼저 삭제해 주세요.`
-        : "모든 월에서 콘텐츠가 없는 공통 섹션을 삭제합니다.";
+        ? `이 월에 편성된 콘텐츠 ${totalContentCount}건을 먼저 삭제해 주세요.`
+        : "이 월에서 콘텐츠가 없는 섹션을 삭제합니다.";
 
     const hasFeaturedCard = section.layoutTheme === "event-showcase";
     $("#featuredCardSettings").hidden = !hasFeaturedCard;
@@ -1509,13 +1912,15 @@
   }
 
   async function deleteSectionById(sectionId) {
-    const sections = commonSections();
+    const structureBlock = lockBlockFor(STRUCTURE_SCOPE);
+    if (structureBlock) { toast(editLockMessage(structureBlock, STRUCTURE_SCOPE), "error"); return false; }
+    const sections = monthSections();
     const sectionIndex = sections.findIndex(section => section.id === sectionId);
     const section = sections[sectionIndex];
     if (!section) return false;
-    const totalContentCount = sectionContentCountAcrossMonths(section.id);
+    const totalContentCount = sectionContentCount(section);
     if (totalContentCount) {
-      toast(`전체 월에 편성된 콘텐츠 ${totalContentCount}건이 있어 삭제할 수 없습니다.`, "error");
+      toast(`이 월에 편성된 콘텐츠 ${totalContentCount}건이 있어 삭제할 수 없습니다.`, "error");
       return false;
     }
     if (sections.length <= 1) {
@@ -1524,23 +1929,20 @@
     }
     const accepted = await confirmAction({
       title: "섹션을 삭제할까요?",
-      body: `‘${section.adminName}’ 섹션과 연결된 상단 카테고리도 함께 삭제합니다.`,
+      body: `‘${section.adminName}’ 섹션과 연결된 상단 카테고리를 ${formatMonth(currentMonthKey)}에서 함께 삭제합니다. 다른 월에는 영향이 없습니다.`,
       okText: "섹션 삭제",
       danger: true
     });
     if (!accepted) return false;
 
-    state.commonSettings.sections = sections.filter(item => item.id !== section.id);
-    commonPageSettings().categories = commonPageSettings().categories.filter(category => category.targetSectionId !== section.id);
-    Object.values(state.months).forEach(month => {
-      month.sections = month.sections.filter(item => item.id !== section.id);
-    });
+    currentMonth().sections = sections.filter(item => item.id !== section.id);
+    currentMonth().pageSettings.categories = currentMonth().pageSettings.categories.filter(category => category.targetSectionId !== section.id);
     if (currentSectionId === section.id) {
-      currentSectionId = commonSections()[Math.min(sectionIndex, commonSections().length - 1)].id;
+      currentSectionId = monthSections()[Math.min(sectionIndex, monthSections().length - 1)].id;
     }
-    setDirty(`‘${section.adminName}’ 섹션 영역 삭제`);
+    setDirty(`‘${section.adminName}’ 섹션 영역 삭제`, STRUCTURE_SCOPE);
     renderAll();
-    toast("빈 섹션과 연결 카테고리를 삭제했습니다.", "success");
+    toast(`${formatMonth(currentMonthKey)}의 빈 섹션과 연결 카테고리를 삭제했습니다.`, "success");
     return true;
   }
 
@@ -1738,20 +2140,18 @@
     $("#lastModifiedBy").textContent = target.modifiedBy || "-";
   }
 
-  function themeMonthOptions() {
-    return Object.keys(state.months).sort().map(key => `<option value="${key}" ${key === currentMonthKey ? "selected" : ""}>${formatMonth(key)}</option>`).join("");
-  }
-
   function renderThemeManager() {
     const card = $("#themeManagementCard");
     const directCard = $("#directCurationCard");
+    $("#sectionLayoutSettings").hidden = !contentStructureOpen;
+    $("#openStructureBtn").classList.toggle("active", contentStructureOpen);
+    if (contentStructureOpen) { directCard.hidden = true; card.hidden = true; return; }
     const themeMode = isThemeGroupSection();
     directCard.hidden = themeMode;
     card.hidden = !themeMode;
     if (!themeMode) return;
 
     const groups = currentSection().themeGroups || (currentSection().themeGroups = []);
-    $("#themeMonthSelect").innerHTML = themeMonthOptions();
     const active = currentTheme();
     const editorOpen = Boolean(activeThemeId && active);
     $("#themeListView").hidden = editorOpen;
@@ -1908,7 +2308,6 @@
   }
 
   function renderAll() {
-    renderMonthOptions();
     renderStatus();
     renderAdminView();
     renderSections();
@@ -1925,9 +2324,20 @@
     renderAudit();
   }
 
+  function setStructureOpen(open) {
+    contentStructureOpen = open;
+    renderStatus();
+    renderSections();
+    renderSectionLayouts();
+    renderThemeManager();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   function switchSection(nextId) {
+    if (nextId === currentSectionId && contentStructureOpen) { setStructureOpen(false); return; }
     if (nextId === currentSectionId) return;
     if (dirty && !window.confirm("저장하지 않은 변경사항이 있습니다. 그래도 다른 섹션으로 이동할까요?")) return;
+    contentStructureOpen = false;
     currentSectionId = nextId;
     activeThemeId = null;
     contentDestination = "section";
@@ -1936,24 +2346,36 @@
     renderSectionExposureSettings();
     renderTable();
     renderThemeManager();
+    renderStatus();
   }
 
-  function switchMonth(nextKey, keepSection = false) {
+  async function switchMonth(nextKey, keepSection = false) {
     if (nextKey === currentMonthKey) return;
-    if (dirty && !window.confirm("저장하지 않은 변경사항이 있습니다. 그래도 다른 월로 이동할까요?")) {
-      $("#monthSelect").value = currentMonthKey;
-      if ($("#themeMonthSelect")) $("#themeMonthSelect").value = currentMonthKey;
-      return;
+    if (dirtyScopes.size) {
+      const accepted = await confirmAction({
+        title: "저장하지 않은 변경사항이 있습니다",
+        body: `${formatMonth(nextKey)}로 이동하면 ${formatMonth(currentMonthKey)}의 저장하지 않은 변경사항이 사라집니다. 이동할까요?`,
+        okText: "이동",
+        danger: true
+      });
+      if (!accepted) return;
+      discardUnsavedMonthChanges(currentMonthKey);
     }
-    currentMonthKey = nextKey;
-    currentSectionId = keepSection && currentMonth().sections.some(section => section.id === currentSectionId)
-      ? currentSectionId
-      : currentMonth().sections[0].id;
+    selectMonthKey(nextKey, keepSection);
     activeThemeId = null;
     contentDestination = "section";
-    clearDirty();
+    clearDirty("content");
     $("#contentSearch").value = "";
     renderAll();
+  }
+
+  // 저장하지 않은 변경사항은 마지막으로 저장한 상태로 되돌림
+  function discardUnsavedMonthChanges(monthKey) {
+    const saved = readStoredState();
+    if (saved?.months?.[monthKey]) state.months[monthKey] = saved.months[monthKey];
+    dirtyScopes.clear();
+    releaseLocks(monthKey);
+    syncDirty();
   }
 
   function reorderContent(fromId, toId) {
@@ -2062,6 +2484,7 @@
     editingItemId = null;
     $("#contentDrawerTitle").textContent = "콘텐츠 추가";
     $("#contentSourceTabs").hidden = false;
+    $("#guestPreviewOption").hidden = true;
     $("#submitContentBtn").textContent = "편성에 추가";
     $("#urlTitleInput").value = "";
     $("#urlLinkInput").value = "";
@@ -2095,6 +2518,13 @@
     const isGuest = contentDestination === "guest";
     resetContentForm();
     $("#contentSourceTabs").hidden = isGuest;
+    // 비회원 미리보기 클립 추가·교체: 맛보기 토글(교체 시 기존 카드의 설정 유지)
+    $("#guestPreviewOption").hidden = !isGuest;
+    if (isGuest) {
+      const guest = commonSettings().guest;
+      $("#guestPreviewOptionInput").checked = Boolean(guestClipEdit && guestService.isPreview(guest, guestClipEdit.item));
+      $("#guestPreviewOptionLabel").textContent = $("#guestPreviewOptionInput").checked ? "ON" : "OFF";
+    }
     $("#addSelectedClipsBtn").textContent = isGuest ? "비회원 미리보기에 추가" : "선택 콘텐츠 편성에 추가";
     $("#contentDrawerTitle").textContent = isGuest ? (guestClipEdit ? "비회원 미리보기 클립 교체" : "비회원 미리보기 클립 추가")
       : contentDestination === "theme" ? `테마 콘텐츠 추가 · ${currentTheme().name}` : "콘텐츠 추가";
@@ -2326,6 +2756,14 @@
       toast(`비회원 미리보기에는 최대 ${guestService.cardLimit}개의 클립을 등록할 수 있습니다.`, "error");
       return;
     }
+    const wantPreview = $("#guestPreviewOptionInput").checked;
+    const replaced = guestClipEdit?.item;
+    const keptPreviews = guestService.composeCards(guest, guestService.readApplied(state).latest)
+      .filter(row => guestService.isPreview(guest, row.item) && !(replaced && String(row.item.id) === String(replaced.id))).length;
+    if (wantPreview && keptPreviews + added.length > guestService.previewLimit) {
+      toast(`맛보기는 최대 ${guestService.previewLimit}개까지 설정할 수 있습니다. 현재 ${keptPreviews}개가 설정되어 있습니다.`, "error");
+      return;
+    }
     if (guestClipEdit?.kind === "pinned") {
       guest.items[guestClipEdit.index] = added[0];
     } else if (guestClipEdit?.kind === "replacement") {
@@ -2335,10 +2773,13 @@
     } else {
       guest.items.push(...added);
     }
-    setDirty(`비회원 미리보기 콘텐츠 ${guestClipEdit ? "교체" : `${added.length}개 추가`}`);
+    // 교체된 카드의 맛보기 설정은 해제하고, 새 클립은 팝업의 토글 값을 따름
+    guest.previews = guest.previews.filter(id => !(replaced && id === String(replaced.id)) && !added.some(item => id === String(item.id)));
+    if (wantPreview) added.forEach(item => guest.previews.push(String(item.id)));
+    setDirty(`비회원 미리보기 콘텐츠 ${guestClipEdit ? "교체" : `${added.length}개 추가`}${wantPreview ? " (맛보기 ON)" : ""}`);
     closeDrawer("#contentDrawerBackdrop");
     renderGuestSettings();
-    toast(guestClipEdit ? "클립을 교체했습니다." : `${added.length}개 클립을 추가했습니다.`, "success");
+    toast(`${guestClipEdit ? "클립을 교체했습니다." : `${added.length}개 클립을 추가했습니다.`}${wantPreview ? " 맛보기로 설정했습니다." : ""}`, "success");
   }
 
   function showLookupError(message) {
@@ -2591,24 +3032,59 @@
     toast(`${chosen.length}개 추천 콘텐츠를 편성에 추가했습니다.`, "success");
   }
 
-  function saveDraft() {
+  async function saveDraft() {
     if (currentAdminView === "main") {
       commonSettings().modifiedAt = nowText();
       commonSettings().modifiedBy = USER_NAME;
-      if (!saveStateToStorage()) { toast("공통 설정을 저장하지 못했습니다.", "error"); return; }
-      clearDirty();
+      if (!commitStored(stored => { stored.commonSettings = clone(commonSettings()); })) { toast("공통 설정을 저장하지 못했습니다.", "error"); return; }
+      clearDirty("common");
       renderHistory();
       renderAudit();
       toast("공통 설정을 저장했습니다.", "success");
       return;
     }
-    currentMonth().status = "draft";
-    saveStateToStorage();
-    clearDirty();
-    renderStatus();
-    renderHistory();
-    renderAudit();
+    if (!state.months[currentMonthKey] || isMonthReadOnly(currentMonthKey)) { toast("저장할 수 없는 월입니다.", "error"); return; }
+    // 내가 편집한 섹션(들)만 저장하고, 다른 관리자가 저장한 섹션·월의 데이터는 그대로 유지
+    let conflict = null;
+    const saved = commitStored(stored => {
+      conflict = applyOwnScopes(stored, currentMonthKey);
+      if (conflict) return false;
+      if (!stored.months[currentMonthKey].published) stored.months[currentMonthKey].status = "draft";
+    }, { clearContent: true });
+    if (conflict) { await handleSaveConflict(conflict); return; }
+    if (!saved) { toast("임시저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.", "error"); return; }
+    renderAll();
     toast("임시저장했습니다.", "success");
+  }
+
+  function addMonthHistory(month, monthKey, action, details = {}) {
+    month.history = month.history || [];
+    const entry = buildHistoryEntry(action, details, monthKey);
+    month.history.unshift(entry);
+    month.modifiedAt = entry.at;
+    month.modifiedBy = entry.by;
+  }
+
+  // 다른 월 발행으로 운영이 끝나는 월: 최종 발행본 기준으로 고정하고 미발행 작업본은 별도 기록으로 보존
+  function endLiveMonth(month, monthKey, nextKey) {
+    if (hasUnpublishedChanges(month)) {
+      month.unpublishedDraft = {
+        sections: clone(month.sections),
+        categories: clone(month.pageSettings.categories),
+        savedAt: month.modifiedAt || nowText(),
+        savedBy: month.modifiedBy || USER_NAME,
+        endedAt: nowText()
+      };
+      addMonthHistory(month, monthKey, `${formatMonth(nextKey)} 발행으로 운영 종료 · 미발행 수정사항은 별도 기록으로 보존`, { area: "발행 관리", areaKey: "publish", type: "수정", item: "월 상태", before: "운영 중(미발행 수정사항 있음)", after: "운영 종료" });
+    } else {
+      addMonthHistory(month, monthKey, `${formatMonth(nextKey)} 발행으로 운영 종료`, { area: "발행 관리", areaKey: "publish", type: "수정", item: "월 상태", before: "운영 중", after: "운영 종료" });
+    }
+    month.sections = clone(month.published.sections);
+    month.pageSettings.categories = clone(month.published.categories);
+  }
+
+  function lockNames(locks, monthKey) {
+    return locks.map(lock => `${lockWho(lock)}(${lockScopeLabel(lock, monthKey)})`).join(", ");
   }
 
   async function publish() {
@@ -2620,142 +3096,126 @@
         toast("노출할 질문과 답변을 모두 입력해 주세요.", "error");
         return;
       }
-      const accepted = await confirmAction({ title: "공통 설정을 적용할까요?", body: "히어로, 카테고리·섹션 구조, 프로그램 메뉴, 하단 프로모션과 비회원 화면 설정을 적용합니다.", okText: "공통 설정 적용" });
+      const accepted = await confirmAction({ title: "공통 설정을 적용할까요?", body: "히어로, 프로그램 메뉴, 하단 프로모션과 비회원 화면 설정을 적용합니다.", okText: "공통 설정 적용" });
       if (!accepted) return;
-      const previousApplied = state.appliedCommonSettings;
       recordHistory("공통 설정 적용", { area: "공통 설정", areaKey: "main-common", type: "적용" });
-      state.appliedCommonSettings = clone(commonSettings());
-      if (!saveStateToStorage()) {
-        state.appliedCommonSettings = previousApplied;
+      if (!commitStored(stored => { stored.commonSettings = clone(commonSettings()); stored.appliedCommonSettings = clone(commonSettings()); })) {
         commonSettings().history.shift();
         toast("공통 설정을 적용하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.", "error");
         return;
       }
-      clearDirty();
+      clearDirty("common");
       renderHistory();
       renderAudit();
       toast("공통 설정을 적용했습니다.", "success");
       return;
     }
-    const accepted = await confirmAction({ title: `${formatMonth(currentMonthKey)} 운영 화면을 발행할까요?`, body: "현재 메인 설정과 콘텐츠 편성 데이터가 합쳐져 멤버십전용관에 노출됩니다.", okText: "발행" });
+    const key = currentMonthKey;
+    if (!state.months[key] || isMonthReadOnly(key)) { toast("발행할 수 없는 월입니다.", "error"); return; }
+    // 다른 관리자의 저장하지 않은 작업이 있으면 발행 제한
+    const blockedBy = () => otherAdminEditLocks(key);
+    const showBlocked = locks => confirmAction({
+      title: "발행할 수 없습니다",
+      body: `${lockNames(locks, key)}의 저장하지 않은 작업이 있습니다.\n작업이 저장되거나 종료된 후 다시 발행해 주세요.`,
+      okText: "확인",
+      hideCancel: true
+    });
+    if (blockedBy().length) { await showBlocked(blockedBy()); return; }
+    const storedNow = readStoredState();
+    const liveKey = storedNow ? storedNow.liveMonthKey : state.liveMonthKey;
+    const liveMonth = (storedNow || state).months[liveKey];
+    const switching = Boolean(liveKey && liveKey !== key && liveMonth);
+    const republish = liveKey === key;
+    const pendingLive = switching && hasUnpublishedChanges(liveMonth);
+    const ownUnsaved = dirtyScopes.size > 0;
+    const notes = [];
+    if (pendingLive) notes.push(`${formatMonth(liveKey)}에 발행하지 않은 수정사항이 있습니다. 해당 수정사항은 Front에 반영되지 않으며 별도 기록으로 보존됩니다.`);
+    if (ownUnsaved) notes.push("현재 작업 중인 섹션의 저장하지 않은 변경사항도 함께 저장되어 발행됩니다.");
+    const head = switching
+      ? `${formatMonth(key)} 콘텐츠를 발행하시겠습니까?\n발행 즉시 서비스에 반영되며, 현재 운영 중인 ${formatMonth(liveKey)} 콘텐츠는 운영 종료됩니다.`
+      : republish
+        ? `${formatMonth(key)} 콘텐츠를 재발행하시겠습니까?\n재발행 즉시 수정한 편성이 서비스에 반영됩니다.`
+        : `${formatMonth(key)} 콘텐츠를 발행하시겠습니까?\n발행 즉시 서비스에 반영됩니다.`;
+    const accepted = await confirmAction({ title: "콘텐츠 편성 발행", body: [head, ...notes].join("\n\n"), okText: republish ? "재발행" : "발행" });
     if (!accepted) return;
-    currentMonth().status = "published";
-    recordHistory(`${formatMonth(currentMonthKey)} 멤버십전용관 발행`);
-    saveStateToStorage();
-    clearDirty();
-    renderStatus();
-    renderHistory();
-    renderAudit();
-    toast("멤버십전용관 편성을 발행했습니다.", "success");
+    // 확인창이 열려 있는 동안 다른 관리자가 편집을 시작한 경우
+    if (blockedBy().length) { await showBlocked(blockedBy()); return; }
+    let conflict = null;
+    const done = commitStored(stored => {
+      conflict = applyOwnScopes(stored, key);
+      if (conflict) return false;
+      const month = stored.months[key];
+      const previousKey = stored.liveMonthKey;
+      month.status = "published";
+      month.published = createPublishedSnapshot(month);
+      stored.liveMonthKey = key;
+      addMonthHistory(month, key, `${formatMonth(key)} 멤버십전용관 ${republish ? "재발행" : "발행"}`);
+      if (previousKey && previousKey !== key && stored.months[previousKey]) endLiveMonth(stored.months[previousKey], previousKey, key);
+    }, { clearContent: true });
+    if (conflict) { await handleSaveConflict(conflict); return; }
+    if (!done) { toast("발행하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.", "error"); return; }
+    renderAll();
+    toast("콘텐츠가 발행되었습니다.", "success");
   }
 
-  function monthOffset(key, amount) {
-    const [year, month] = key.split("-").map(Number);
-    const date = new Date(year, month - 1 + amount, 1);
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-  }
-
+  // 발행 이력이 있는 월(현재 작업 월 제외)을 최신 월부터 정렬
   function availableCopyMonthKeys() {
-    return Object.keys(state.months).filter(key => key !== currentMonthKey).sort().reverse();
+    return Object.keys(state.months)
+      .filter(key => key !== currentMonthKey && state.months[key].published?.sections)
+      .sort().reverse();
   }
 
   function selectedCopyMonthKey() {
-    const year = $("#copySourceYear").value;
-    const month = $("#copySourceMonth").value;
-    return year && month ? `${year}-${month}` : "";
+    return $("#copySourceMonthKey").value || "";
   }
 
-  function selectedCopyTargetKey() {
-    const year = Number($("#copyTargetYear").value);
-    const month = Number($("#copyTargetMonth").value);
-    if (!Number.isInteger(year) || year < 2000 || year > 2100 || month < 1 || month > 12) return "";
-    return `${year}-${String(month).padStart(2, "0")}`;
+  function monthHasContent(month) {
+    return (month?.sections || []).some(section =>
+      (section.items || []).length || (section.themeGroups || []).some(theme => (theme.items || []).length));
   }
 
-  function renderCopySourceInfo() {
-    const sourceKey = selectedCopyMonthKey();
-    const source = state.months[sourceKey];
-    if (!source) {
-      $("#copyMonthSourceInfo").textContent = "선택한 월에 저장된 편성 데이터가 없습니다.";
-      $("#copyMonthApply").disabled = true;
-      return;
-    }
-    const status = source.status === "published" ? "발행 완료" : "임시저장";
-    $("#copyMonthSourceInfo").textContent = `${formatMonth(sourceKey)} · ${status} · 최종 수정 ${source.modifiedAt || "정보 없음"}`;
-    $("#copyMonthApply").disabled = false;
-  }
+  const COPY_NOTE = "불러온 콘텐츠는 발행 전까지 실제 서비스에 반영되지 않습니다.";
 
-  function renderCopySourceMonths(preferredMonth) {
-    const year = $("#copySourceYear").value;
-    const monthKeys = availableCopyMonthKeys().filter(key => key.startsWith(`${year}-`));
-    $("#copySourceMonth").innerHTML = monthKeys.map(key => {
-      const month = key.split("-")[1];
-      return `<option value="${month}">${Number(month)}월</option>`;
-    }).join("");
-    const preferred = String(preferredMonth || "").padStart(2, "0");
-    if (monthKeys.some(key => key.endsWith(`-${preferred}`))) $("#copySourceMonth").value = preferred;
+  function renderCopyMonthModal() {
+    const keys = availableCopyMonthKeys();
+    $("#copyMonthCurrent").textContent = formatMonth(currentMonthKey);
+    $("#copySourceMonthKey").innerHTML = keys.map(key => `<option value="${key}">${formatMonth(key)}</option>`).join("");
+    $("#copySourceMonthKey").disabled = !keys.length;
     renderCopySourceInfo();
   }
 
-  function renderCopyTargetInfo() {
-    const targetKey = selectedCopyTargetKey();
-    if (!targetKey) {
-      $("#copyMonthSourceInfo").textContent = "대상 연도와 월을 확인해 주세요.";
-      $("#copyMonthApply").disabled = true;
-      return;
+  function renderCopySourceInfo() {
+    const hasSource = Boolean(state.months[selectedCopyMonthKey()]?.published);
+    const locks = otherAdminEditLocks(currentMonthKey);
+    $("#copySourcePreviewBtn").disabled = !hasSource;
+    $("#copyMonthSourceInfo").textContent = hasSource ? COPY_NOTE : "불러올 수 있는 발행 월이 없습니다.";
+    if (locks.length) {
+      const names = locks.map(lock => `${lockWho(lock)}(${lockScopeLabel(lock)})`).join(", ");
+      $("#copyMonthLock").textContent = `${names}가 ${formatMonth(currentMonthKey)} 편성을 편집 중이어서 불러올 수 없습니다. 편집이 끝난 후 다시 시도해 주세요.`;
     }
-    if (targetKey === currentMonthKey) {
-      $("#copyMonthSourceInfo").textContent = "현재 작업 중인 월과 다른 대상 월을 선택해 주세요.";
-      $("#copyMonthApply").disabled = true;
-      return;
-    }
-    const target = state.months[targetKey];
-    $("#copyMonthSourceInfo").textContent = target
-      ? `${formatMonth(targetKey)}에 기존 편성이 있습니다. 복사하면 선택 영역이 교체됩니다.`
-      : `${formatMonth(targetKey)} 신규 편성을 만들고 현재 데이터를 복사합니다.`;
-    $("#copyMonthTarget").textContent = `${formatMonth(targetKey)} 콘텐츠 편성`;
-    $("#copyMonthApply").disabled = false;
+    $("#copyMonthLock").hidden = !locks.length;
+    $("#copyMonthApply").disabled = !hasSource || locks.length > 0;
   }
 
-  function prepareCopyTargetPicker() {
-    const nextKey = monthOffset(currentMonthKey, 1);
-    const [year, month] = nextKey.split("-");
-    $("#copyTargetYear").value = year;
-    $("#copyTargetMonth").innerHTML = Array.from({ length: 12 }, (_, index) => {
-      const value = String(index + 1).padStart(2, "0");
-      return `<option value="${value}">${index + 1}월</option>`;
-    }).join("");
-    $("#copyTargetMonth").value = month;
-  }
-
-  function setCopyMonthDirection(direction) {
-    copyMonthDirection = direction === "push" ? "push" : "pull";
-    $$('[data-copy-direction]').forEach(button => {
-      const active = button.dataset.copyDirection === copyMonthDirection;
-      button.classList.toggle("active", active);
-      button.setAttribute("aria-selected", String(active));
-    });
-    const pushing = copyMonthDirection === "push";
-    $("#copySourcePicker").hidden = pushing;
-    $("#copyTargetPicker").hidden = !pushing;
-    $("#copyMonthTitle").textContent = pushing
-      ? "현재 콘텐츠 편성을 다른 월로 복사"
-      : "콘텐츠 편성 불러오기";
-    $("#copyMonthDescription").textContent = pushing
-      ? "현재 작업 중인 데이터를 복사할 대상 연도와 월을 선택해 주세요."
-      : "복사할 원본 연도와 월을 선택해 주세요.";
-    $("#copyMonthWarning").textContent = pushing
-      ? "대상 월의 기존 콘텐츠 편성을 현재 편성으로 교체합니다. 메인 공통 설정은 복사하지 않으며, 복사 후 대상 월로 이동합니다."
-      : "선택 월의 섹션 문구와 콘텐츠 편성만 복사합니다. 히어로·카테고리 구조·프로그램 메뉴·하단 프로모션 공통 설정은 변경되지 않습니다.";
-    $("#copyMonthApply").textContent = pushing ? "현재 편성 복사하기" : "선택 월 불러오기";
-    if (pushing) {
-      renderCopyTargetInfo();
-      $("#copyTargetYear").focus();
-    } else {
-      $("#copyMonthTarget").textContent = `${formatMonth(currentMonthKey)} 콘텐츠 편성`;
-      renderCopySourceInfo();
-      $("#copySourceYear").focus();
-    }
+  function previewPublishedMonth() {
+    const sourceKey = selectedCopyMonthKey();
+    const source = state.months[sourceKey];
+    if (!source?.published) return;
+    const snapshot = source.published;
+    const applied = state.appliedCommonSettings?.pageSettings || commonPageSettings();
+    const month = { ...clone(source), status: "published", sections: clone(snapshot.sections), pageSettings: { ...clone(applied), categories: clone(snapshot.categories) } };
+    delete month.published;
+    const payload = {
+      monthKey: sourceKey,
+      month,
+      label: `${formatMonth(sourceKey)} 최종 발행본 미리보기`,
+      selectedSectionId: snapshot.sections[0]?.id,
+      focusSelectedSection: false,
+      generatedAt: `최종 발행 ${snapshot.publishedAt || "정보 없음"}`
+    };
+    try { localStorage.setItem(PREVIEW_KEY, JSON.stringify(payload)); } catch (error) { console.warn(error); }
+    window.getMembershipPreviewData = () => clone(payload);
+    window.open("membership_admin_preview.html", "_blank", "noopener=false");
   }
 
   function openCopyMonthModal() {
@@ -2763,23 +3223,11 @@
       toast("편성 불러오기는 콘텐츠 편성관리에서만 사용할 수 있습니다.", "error");
       return;
     }
-    const sourceKeys = availableCopyMonthKeys();
-    const previousKey = monthOffset(currentMonthKey, -1);
-    if (sourceKeys.length) {
-      const preferredKey = sourceKeys.includes(previousKey) ? previousKey : sourceKeys[0];
-      const [preferredYear, preferredMonth] = preferredKey.split("-");
-      const years = [...new Set(sourceKeys.map(key => key.split("-")[0]))];
-      $("#copySourceYear").innerHTML = years.map(year => `<option value="${year}">${year}년</option>`).join("");
-      $("#copySourceYear").value = preferredYear;
-      renderCopySourceMonths(preferredMonth);
-    } else {
-      $("#copySourceYear").innerHTML = "";
-      $("#copySourceMonth").innerHTML = "";
-    }
-    prepareCopyTargetPicker();
+    if (isMonthReadOnly(currentMonthKey)) return;
+    renderCopyMonthModal();
     $("#copyMonthBackdrop").classList.add("open");
     $("#copyMonthBackdrop").setAttribute("aria-hidden", "false");
-    setCopyMonthDirection(sourceKeys.length ? "pull" : "push");
+    $("#copySourceMonthKey").focus();
   }
 
   function closeCopyMonthModal() {
@@ -2787,66 +3235,56 @@
     $("#copyMonthBackdrop").setAttribute("aria-hidden", "true");
   }
 
-  function copySelectedMonth() {
-    if (copyMonthDirection === "push") {
-      copyCurrentMonthToTarget();
+  async function copySelectedMonth() {
+    const sourceKey = selectedCopyMonthKey();
+    const snapshot = state.months[sourceKey]?.published;
+    if (!snapshot || sourceKey === currentMonthKey) { toast("불러올 편성 월을 확인해 주세요.", "error"); return; }
+    if (otherAdminEditLocks(currentMonthKey).length) {
+      renderCopySourceInfo();
+      toast("다른 관리자가 편집 중이어서 불러올 수 없습니다.", "error");
       return;
     }
-    const sourceKey = selectedCopyMonthKey();
-    const source = state.months[sourceKey];
-    if (!source || sourceKey === currentMonthKey) { toast("불러올 월의 편성 데이터를 확인해 주세요.", "error"); return; }
-    currentMonth().sections = clone(source.sections);
-    syncAllMonthsToCommonStructure();
-    currentMonth().status = "draft";
+    if (monthHasContent(currentMonth())) {
+      const accepted = await confirmAction({
+        title: "편성 불러오기",
+        body: "현재 편성 내용이 선택한 월의 편성 내용으로 변경됩니다. 불러오시겠습니까?",
+        okText: "불러오기"
+      });
+      if (!accepted) return;
+      // 확인창이 열려 있는 동안 다른 관리자가 편집을 시작한 경우
+      if (otherAdminEditLocks(currentMonthKey).length) {
+        renderCopySourceInfo();
+        toast("다른 관리자가 편집 중이어서 불러올 수 없습니다.", "error");
+        return;
+      }
+    }
+    materializeCurrentMonth();
+    // 발행 원본(snapshot)은 복사본만 사용하고 변경하지 않음. 현재 월의 기존 발행본(published)도 유지되어 발행 전까지 Front 미반영
+    currentMonth().sections = clone(snapshot.sections);
+    currentMonth().pageSettings.categories = clone(snapshot.categories);
+    syncMonthNavigation(currentMonth());
+    if (!currentMonth().published) currentMonth().status = "draft";
     currentSectionId = currentMonth().sections[0].id;
+    recordHistory(`${formatMonth(sourceKey)} 발행본 편성 불러오기`, { area: "콘텐츠 편성관리", areaKey: "content", type: "수정" });
+    // 전체 편성 교체: 다른 관리자의 작업에 영향을 주므로 저장 시점에도 편집 잠금을 다시 확인
+    if (otherAdminEditLocks(currentMonthKey).length) { renderCopySourceInfo(); toast("다른 관리자가 편집 중이어서 불러올 수 없습니다.", "error"); return; }
+    commitStored(stored => replaceWholeMonth(stored, currentMonthKey, currentMonth()), { clearContent: true });
     closeCopyMonthModal();
-    setDirty(`${formatMonth(sourceKey)} 콘텐츠 편성 불러오기`);
-    renderAll();
-    toast(`${formatMonth(sourceKey)} 콘텐츠 편성을 불러왔습니다.`, "success");
-  }
-
-  function copyCurrentMonthToTarget() {
-    const targetKey = selectedCopyTargetKey();
-    if (!targetKey || targetKey === currentMonthKey) { toast("복사할 대상 연도와 월을 확인해 주세요.", "error"); return; }
-    const sourceKey = currentMonthKey;
-    const source = clone(currentMonth());
-    const targetExists = Boolean(state.months[targetKey]);
-    const target = state.months[targetKey] || {
-      status: "draft",
-      pageSettings: defaultPageSettings(targetKey),
-      sections: sectionBlueprints.map(section => ({ ...clone(section), items: [] })),
-      modifiedAt: nowText(),
-      modifiedBy: USER_NAME,
-      history: []
-    };
-    target.sections = clone(source.sections);
-    target.status = "draft";
-    state.months[targetKey] = target;
-    currentMonthKey = targetKey;
-    currentSectionId = target.sections[0].id;
-    closeCopyMonthModal();
-    setDirty(`${formatMonth(sourceKey)} 콘텐츠 편성을 ${formatMonth(targetKey)}에 복사`);
     $("#contentSearch").value = "";
     renderAll();
-    toast(`${formatMonth(targetKey)}에 현재 콘텐츠 편성을 ${targetExists ? "교체" : "생성"}했습니다.`, "success");
+    toast("편성을 불러왔습니다.", "success");
   }
 
-  function createNextMonth() {
-    const lastKey = Object.keys(state.months).sort().at(-1);
-    const newKey = monthOffset(lastKey, 1);
-    state.months[newKey] = {
-      status: "draft",
-      pageSettings: clone(commonPageSettings()),
-      sections: commonSections().map(section => ({ ...clone(section), items: [], ...(section.id === "solution" ? { themeGroups: [] } : {}) })),
-      modifiedAt: nowText(), modifiedBy: USER_NAME,
-      history: [{ action: `${formatMonth(newKey)} 신규 편성 생성`, at: nowText(), by: USER_NAME }]
-    };
-    currentMonthKey = newKey;
-    currentSectionId = state.months[newKey].sections[0].id;
-    clearDirty();
-    saveStateToStorage();
+  // 신규 편성 생성: 월을 선택해도 자동 생성하지 않고, 이 버튼을 눌렀을 때만 저장
+  function createCurrentMonth() {
+    const key = currentMonthKey;
+    if (state.months[key]) return;
+    const month = materializeCurrentMonth();
+    month.history = [{ action: `${formatMonth(key)} 신규 편성 생성`, at: nowText(), by: USER_NAME }];
+    currentSectionId = month.sections[0].id;
+    commitStored(stored => { if (!stored.months[key]) stored.months[key] = clone(month); }, { clearContent: true });
     renderAll();
-    toast(`${formatMonth(newKey)} 편성을 생성했습니다.`, "success");
+    toast(`${formatMonth(key)} 편성을 생성했습니다.`, "success");
   }
 
   function preview() {
@@ -2860,8 +3298,10 @@
       return;
     }
     const previewMonth = clone(currentMonth());
-    const commonById = new Map(commonSections().map(section => [section.id, section]));
-    previewMonth.pageSettings = clone(commonPageSettings());
+    const endedSnapshot = isMonthReadOnly(currentMonthKey) ? currentMonth().published : null;
+    if (endedSnapshot) previewMonth.sections = clone(endedSnapshot.sections);
+    const commonById = new Map(monthSections().map(section => [section.id, section]));
+    previewMonth.pageSettings = { ...clone(commonPageSettings()), categories: clone(endedSnapshot ? endedSnapshot.categories : currentMonth().pageSettings.categories) };
     previewMonth.sections = previewMonth.sections.map(section => {
       const common = commonById.get(section.id) || {};
       return { ...section, adminName: common.adminName || section.adminName, layoutTheme: common.layoutTheme || section.layoutTheme, visible: common.visible !== false && section.visible !== false };
@@ -2876,7 +3316,7 @@
     const banner = commonPageSettings().heroBanners.find(item => item.id === bannerId);
     if (!banner) return;
     const previewMonth = clone(currentMonth());
-    previewMonth.pageSettings = clone(commonPageSettings());
+    previewMonth.pageSettings = { ...clone(commonPageSettings()), categories: clone(currentMonth().pageSettings.categories) };
     previewMonth.pageSettings.heroBanners = [{ ...clone(banner), visible: true }];
     const payload = { monthKey: currentMonthKey, month: previewMonth, selectedSectionId: currentSectionId, focusSelectedSection: false, generatedAt: nowText() };
     try { localStorage.setItem(PREVIEW_KEY, JSON.stringify(payload)); } catch (error) { console.warn(error); }
@@ -2907,38 +3347,38 @@
   }
 
   function addLayoutSection() {
-    const sections = commonSections();
+    const structureBlock = lockBlockFor(STRUCTURE_SCOPE);
+    if (structureBlock) { toast(editLockMessage(structureBlock, STRUCTURE_SCOPE), "error"); return; }
+    const sections = monthSections();
     const nextNumber = sections.length + 1;
     const section = {
       id: `section-${Date.now()}`,
       adminName: `새 섹션 ${nextNumber}`,
       displayTitle: "새 콘텐츠 영역",
       subtitle: "섹션 보조문구를 입력하세요.",
-      badge: "NEW",
-      ctaLabel: "더보기",
+      badges: [],
       visible: true,
       layoutTheme: "popular-ranking",
       items: []
     };
     sections.push(section);
-    commonPageSettings().categories.push({
+    currentMonth().pageSettings.categories.push({
       id: `category-${section.id}`,
       label: `새 메뉴 ${nextNumber}`,
       targetSectionId: section.id,
       visible: true
     });
-    Object.values(state.months).forEach(month => month.sections.push({ ...clone(section), items: [] }));
     currentSectionId = section.id;
-    setDirty(`‘${section.adminName}’ 섹션 영역 추가`);
+    setDirty(`‘${section.adminName}’ 섹션 영역 추가`, STRUCTURE_SCOPE);
     renderSectionLayouts();
     renderSections();
     renderCategoryMenus();
-    toast("새 섹션 영역을 추가했습니다. 레이아웃 테마를 선택해 주세요.", "success");
+    toast(`${formatMonth(currentMonthKey)}에 새 섹션 영역을 추가했습니다. 레이아웃 테마를 선택해 주세요.`, "success");
     setTimeout(() => $(`[data-category-target] option[value="${section.id}"]`)?.closest("select")?.focus(), 0);
   }
 
   function openSectionSettings() {
-    sectionSettingsDraft = commonSections().map(section => ({ id: section.id, adminName: section.adminName }));
+    sectionSettingsDraft = monthSections().map(section => ({ id: section.id, adminName: section.adminName }));
     renderSectionSettings();
     openDrawer("#sectionSettingsBackdrop");
   }
@@ -2955,8 +3395,8 @@
       item.adminName = input.value;
     }));
     $$('[data-settings-delete]').forEach(button => button.addEventListener("click", () => {
-      const original = commonSections().find(section => section.id === button.dataset.settingsDelete);
-      if (original && sectionContentCountAcrossMonths(original.id)) { toast("월별 편성 콘텐츠가 있는 섹션은 삭제할 수 없습니다.", "error"); return; }
+      const original = monthSections().find(section => section.id === button.dataset.settingsDelete);
+      if (original && sectionContentCount(original)) { toast("이 월에 편성된 콘텐츠가 있는 섹션은 삭제할 수 없습니다.", "error"); return; }
       if (sectionSettingsDraft.length <= 1) { toast("섹션은 최소 1개가 필요합니다.", "error"); return; }
       sectionSettingsDraft = sectionSettingsDraft.filter(section => section.id !== button.dataset.settingsDelete);
       renderSectionSettings();
@@ -2972,14 +3412,13 @@
 
   function saveSectionSettings() {
     if (sectionSettingsDraft.some(section => !section.adminName.trim())) { toast("모든 관리용 섹션명을 입력해주세요.", "error"); return; }
-    const previous = commonSections();
-    state.commonSettings.sections = sectionSettingsDraft.map(draft => {
+    const previous = monthSections();
+    currentMonth().sections = sectionSettingsDraft.map(draft => {
       const existing = previous.find(section => section.id === draft.id);
-      return existing ? { ...existing, adminName: draft.adminName.trim() } : { id: draft.id, adminName: draft.adminName.trim(), displayTitle: "새 섹션 타이틀", subtitle: "섹션 보조문구를 입력하세요.", badge: "", ctaLabel: "더보기", visible: true, layoutTheme: "popular-ranking", items: [] };
+      return existing ? { ...existing, adminName: draft.adminName.trim() } : { id: draft.id, adminName: draft.adminName.trim(), displayTitle: "새 섹션 타이틀", subtitle: "섹션 보조문구를 입력하세요.", badges: [], visible: true, layoutTheme: "popular-ranking", items: [] };
     });
-    syncAllMonthsToCommonStructure();
-    if (!commonSections().some(section => section.id === currentSectionId)) currentSectionId = commonSections()[0].id;
-    setDirty("섹션 구조 변경");
+    if (!monthSections().some(section => section.id === currentSectionId)) currentSectionId = monthSections()[0].id;
+    setDirty("섹션 구조 변경", STRUCTURE_SCOPE);
     closeDrawer("#sectionSettingsBackdrop");
     renderAll();
     toast("섹션 구조를 변경했습니다. 저장하면 반영됩니다.", "success");
@@ -3013,7 +3452,7 @@
     $("#contentModeTab").addEventListener("click", () => switchAdminView("content"));
     $("#statsModeTab").addEventListener("click", () => switchAdminView("stats"));
     $("#historyModeTab").addEventListener("click", openHistoryView);
-    $("#homeCurationShortcut").addEventListener("click", () => navigateFromHome("content", "", calendarMonthKey));
+    $("#homeCurationShortcut").addEventListener("click", () => navigateFromHome("content", "", state.liveMonthKey || calendarMonthKey));
     $("#homeStatsAll").addEventListener("click", () => navigateFromHome("stats", "statsPopularContent"));
     $("#homeHistoryAll").addEventListener("click", openHistoryView);
     $("#homePrevYear").addEventListener("click", () => { homeDashboardYear -= 1; renderHomeDashboard(); });
@@ -3033,15 +3472,18 @@
       }
       switchMainPanel(button.dataset.mainAnchor);
     }));
-    $("#monthSelect").addEventListener("change", event => switchMonth(event.target.value));
-    $("#createMonthBtn").addEventListener("click", createNextMonth);
+    $("#monthPickerGrid").addEventListener("click", event => {
+      const button = event.target.closest("[data-month-key]");
+      if (button) switchMonth(button.dataset.monthKey);
+    });
+    $("#monthPickerPrev").addEventListener("click", () => { monthPickerYear = Math.max(2000, monthPickerYear - 1); renderMonthPicker(); });
+    $("#monthPickerNext").addEventListener("click", () => { monthPickerYear = Math.min(2100, monthPickerYear + 1); renderMonthPicker(); });
+    $("#createMonthBtn").addEventListener("click", createCurrentMonth);
     $("#copyMonthBtn").addEventListener("click", openCopyMonthModal);
-    $$('[data-copy-direction]').forEach(button => button.addEventListener("click", () => setCopyMonthDirection(button.dataset.copyDirection)));
-    $("#copySourceYear").addEventListener("change", () => renderCopySourceMonths());
-    $("#copySourceMonth").addEventListener("change", renderCopySourceInfo);
-    $("#copyTargetYear").addEventListener("input", renderCopyTargetInfo);
-    $("#copyTargetMonth").addEventListener("change", renderCopyTargetInfo);
+    $("#copySourceMonthKey").addEventListener("change", renderCopySourceInfo);
+    $("#copySourcePreviewBtn").addEventListener("click", previewPublishedMonth);
     $("#copyMonthCancel").addEventListener("click", closeCopyMonthModal);
+    $("#copyMonthClose").addEventListener("click", closeCopyMonthModal);
     $("#copyMonthApply").addEventListener("click", copySelectedMonth);
     $("#copyMonthBackdrop").addEventListener("click", event => { if (event.target.id === "copyMonthBackdrop") closeCopyMonthModal(); });
     $("#addHeroBannerBtn").addEventListener("click", addHeroBanner);
@@ -3060,6 +3502,8 @@
       toast(wasNew ? "히어로 배너를 등록했습니다." : "히어로 배너 수정을 완료했습니다.", "success");
     });
     $("#addLayoutSectionBtn").addEventListener("click", addLayoutSection);
+    $("#openStructureBtn").addEventListener("click", () => setStructureOpen(true));
+    $("#structureBackBtn").addEventListener("click", () => setStructureOpen(false));
     $("#addProgramShortcutBtn").addEventListener("click", addProgramShortcut);
     $("#previewBtn").addEventListener("click", preview);
     $("#saveDraftBtn").addEventListener("click", saveDraft);
@@ -3067,7 +3511,6 @@
     $("#publishBtn").addEventListener("click", publish);
     $("#addContentBtn").addEventListener("click", () => openContentDrawer("section"));
     $("#addThemeBtn").addEventListener("click", addTheme);
-    $("#themeMonthSelect").addEventListener("change", event => switchMonth(event.target.value, true));
     $("#themeEditorBackBtn").addEventListener("click", closeThemeEditor);
     $("#themeEditorDoneBtn").addEventListener("click", () => {
       const theme = currentTheme();
@@ -3118,6 +3561,7 @@
         toast("테마 대표 이미지를 등록했습니다.", "success");
       } catch (error) { toast("이미지를 읽지 못했습니다.", "error"); }
     });
+    $("#guestPreviewOptionInput").addEventListener("change", event => { $("#guestPreviewOptionLabel").textContent = event.target.checked ? "ON" : "OFF"; });
     $("#recommendBtn").addEventListener("click", openRecommendations);
     $("#openHistoryBtn").addEventListener("click", openHistoryView);
     $("#historyPeriodFilter").addEventListener("change", event => {
@@ -3145,8 +3589,7 @@
     bindCopyInput("promoUrlInput", () => commonPageSettings().promotion.common, "linkUrl", "프로모션 링크 수정");
     bindCopyInput("sectionDisplayTitleInput", currentSection, "displayTitle", "섹션 Front 타이틀 수정");
     bindCopyInput("sectionSubtitleInput", currentSection, "subtitle", "섹션 보조문구 수정");
-    bindCopyInput("sectionBadgeInput", currentSection, "badge", "섹션 배지 문구 수정");
-    bindCopyInput("sectionCtaInput", currentSection, "ctaLabel", "섹션 CTA 문구 수정");
+    $$("[data-section-badge]").forEach(button => button.addEventListener("click", () => toggleSectionBadge(button.dataset.sectionBadge)));
     bindCopyInput("featuredTitleInput", currentSection, "featuredTitle", "대표 카드 타이틀 수정");
     bindCopyInput("featuredDescriptionInput", currentSection, "featuredDescription", "대표 카드 설명 수정");
     bindCopyInput("featuredCtaInput", currentSection, "featuredCta", "대표 카드 CTA 수정");
@@ -3233,9 +3676,8 @@
     });
 
     $("#sectionVisibleInput").addEventListener("change", event => {
-      const commonSection = commonSections().find(section => section.id === currentSectionId);
-      if (commonSection) commonSection.visible = event.target.checked;
-      syncAllMonthsToCommonStructure();
+      const monthSection = monthSections().find(section => section.id === currentSectionId);
+      if (monthSection) monthSection.visible = event.target.checked;
       $("#sectionVisibleLabel").textContent = event.target.checked ? "ON" : "OFF";
       setDirty(`‘${currentSection().adminName}’ 섹션 노출 ${event.target.checked ? "ON" : "OFF"}`);
       renderSections();
@@ -3341,6 +3783,12 @@
       if (!dirty) return;
       event.preventDefault();
       event.returnValue = "";
+    });
+    window.addEventListener("pagehide", () => releaseLocks());
+    // 다른 접속에서 저장·편집 잠금이 바뀌면 화면 반영(프로토타입 시뮬레이션)
+    window.addEventListener("storage", event => {
+      if (event.key === STORAGE_KEY && event.newValue) refreshFromStorage();
+      else if (event.key === EDIT_LOCK_KEY) { renderStatus(); if (currentAdminView === "content") renderSections(); }
     });
   }
 

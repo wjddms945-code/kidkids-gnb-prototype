@@ -16,6 +16,31 @@
 
   const escapeHtml = value => String(value ?? "").replace(/[&<>'"]/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", "'":"&#39;", '"':"&quot;" }[char]));
   const safeTargetLink = value => /^(https?:\/\/|\/|\.\/|\.\.\/|#)/i.test(String(value || "").trim()) ? String(value).trim() : "";
+  // 미리보기에서는 내부 경로("/clip/…", "/program/…" 등)와 "#" 더미 링크를 따라가지 않습니다.
+  // 따라가면 존재하지 않는 페이지로 이동하거나 화면 상단으로 튀기 때문에 안내만 표시합니다.
+  const previewNotice = (() => {
+    const element = document.createElement("div");
+    element.className = "preview-notice";
+    element.setAttribute("role", "status");
+    element.hidden = true;
+    document.body.appendChild(element);
+    let timer = null;
+    return message => {
+      element.textContent = message;
+      element.hidden = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => { element.hidden = true; }, 2800);
+    };
+  })();
+  const isExternalLink = value => /^https?:\/\//i.test(String(value || "").trim());
+  document.addEventListener("click", event => {
+    const link = event.target.closest("a[href]");
+    if (!link) return;
+    const href = (link.getAttribute("href") || "").trim();
+    if (isExternalLink(href) || href.startsWith("#front-section-")) return;
+    event.preventDefault();
+    previewNotice(!href || href === "#" ? "미리보기에서는 이동하지 않는 영역입니다." : `미리보기에서는 링크로 이동하지 않습니다. (이동 URL: ${href})`);
+  });
   const formatMonth = key => { const [year, month] = key.split("-"); return `${year}년 ${Number(month)}월`; };
   const promotionGradients = {
     red:"linear-gradient(120deg,#5d1016,#b82d36 58%,#e1644f)", pink:"linear-gradient(120deg,#701744,#c12e72 58%,#ee7199)", orange:"linear-gradient(120deg,#7b2d0d,#d2641c 58%,#f39a3c)", yellow:"linear-gradient(120deg,#9d6a05,#e4ad20 55%,#ffd86a)", green:"linear-gradient(120deg,#123d2d,#257c57 58%,#63b67d)", blue:"linear-gradient(120deg,#12386a,#2769b4 58%,#64a5e8)", navy:"linear-gradient(120deg,#111b37,#23345f 58%,#465c8c)", purple:"linear-gradient(120deg,#32164f,#6b3490 58%,#a36ac5)", brown:"linear-gradient(120deg,#4d2c1b,#9a5b28 58%,#c57c3d)", black:"linear-gradient(120deg,#080a0f,#202631 58%,#3b4350)", white:"linear-gradient(120deg,#ffffff,#f0f2f6 58%,#dfe4ec)"
@@ -23,7 +48,9 @@
   const pageSettings = payload.month.pageSettings || {};
   const visibleSections = payload.month.sections.filter(section => section.visible !== false);
 
-  document.querySelector("#previewMonthLabel").textContent = `${formatMonth(payload.monthKey)} 편성 미리보기`;
+  document.querySelector("#previewMonthLabel").textContent = payload.label || `${formatMonth(payload.monthKey)} 편성 미리보기`;
+  const previewNote = document.querySelector(".preview-bar-inner > p");
+  if (payload.label && previewNote) previewNote.textContent = "선택한 월의 최종 발행본입니다.";
   document.querySelector("#previewGeneratedAt").textContent = payload.generatedAt || "";
   const legacyImage = pageSettings.heroImages?.find(slot => slot.visible !== false && slot.image)?.image || "";
   const heroBanners = (pageSettings.heroBanners?.length ? pageSettings.heroBanners : [{
@@ -65,7 +92,9 @@
   const followHeroLink = event => {
     if (event.target.closest("button")) return;
     const targetLink = safeTargetLink(previewHero.dataset.targetLink);
-    if (targetLink) window.open(targetLink, "_self");
+    if (!targetLink) return;
+    if (isExternalLink(targetLink)) window.open(targetLink, "_blank", "noopener");
+    else previewNotice(`미리보기에서는 배너 링크로 이동하지 않습니다. (이동 URL: ${targetLink})`);
   };
   previewHero.addEventListener("click", followHeroLink);
   previewHero.addEventListener("keydown", event => {
@@ -99,7 +128,7 @@
   function featuredMarkup(section) {
     if (section.layoutTheme !== "event-showcase") return "";
     const image = section.featuredImage || section.items?.[0]?.thumbnail || "";
-    return `<article class="featured-front-card" style="background-image:url('${escapeHtml(image)}')"><span>${escapeHtml(section.badge || "SPECIAL")}</span><h3>${escapeHtml(section.featuredTitle || section.displayTitle)}</h3><p>${escapeHtml(section.featuredDescription || section.subtitle || "")}</p><button>${escapeHtml(section.featuredCta || section.ctaLabel || "자세히 보기")}</button></article>`;
+    return `<article class="featured-front-card" style="background-image:url('${escapeHtml(image)}')"><span>${escapeHtml((section.badges || []).join(" · ") || "SPECIAL")}</span><h3>${escapeHtml(section.featuredTitle || section.displayTitle)}</h3><p>${escapeHtml(section.featuredDescription || section.subtitle || "")}</p><button>${escapeHtml(section.featuredCta || "자세히 보기")}</button></article>`;
   }
 
   function shuffled(items) {
@@ -136,7 +165,7 @@
     const target = theme.openNewWindow ? ' target="_blank" rel="noopener noreferrer"' : "";
     const ctaUrl = safeTargetLink(theme.ctaUrl) || "#";
     const imageStyle = theme.image ? ` style="background-image:linear-gradient(180deg,rgba(10,20,35,.05),rgba(10,20,35,.78)),url('${escapeHtml(theme.image)}')"` : "";
-    return `<article class="monthly-intro-card monthly-theme-intro"${imageStyle}><span>${escapeHtml(section.badge || "MONTHLY PICK")}</span><h3>${escapeHtml(theme.name)}</h3><p>${escapeHtml(theme.subtitle || "")}</p>${theme.ctaLabel ? `<a href="${escapeHtml(ctaUrl)}"${target}>${escapeHtml(theme.ctaLabel)}</a>` : ""}</article>`;
+    return `<article class="monthly-intro-card monthly-theme-intro"${imageStyle}><span>${escapeHtml((section.badges || []).join(" · ") || "MONTHLY PICK")}</span><h3>${escapeHtml(theme.name)}</h3><p>${escapeHtml(theme.subtitle || "")}</p>${theme.ctaLabel ? `<a href="${escapeHtml(ctaUrl)}"${target}>${escapeHtml(theme.ctaLabel)}</a>` : ""}</article>`;
   }
 
   function programShortcutMarkup(item) {
@@ -152,7 +181,7 @@
       ? `<div class="program-shortcut-grid">${programs.length ? programs.map(programShortcutMarkup).join("") : '<div class="empty-preview">노출할 프로그램 메뉴가 없습니다.</div>'}</div>`
       : `<div class="content-grid">${featuredMarkup(section)}${monthlyIntroMarkup(section, monthlyTheme?.theme)}${items.length ? items.map(cardMarkup).join("") : (monthlyTheme?.theme ? '<div class="empty-preview">선택된 테마에 노출 가능한 콘텐츠가 없습니다.</div>' : section.id === "solution" ? "" : '<div class="empty-preview">이 섹션에 노출 가능한 콘텐츠가 없습니다.</div>')}</div>`;
     return `<section id="front-section-${escapeHtml(section.id)}" class="content-section layout-${escapeHtml(section.layoutTheme || "popular-ranking")}">
-      <div class="section-head"><div><span class="section-number">${String(index + 1).padStart(2, "0")}</span><span class="front-badge">${escapeHtml(section.badge || "CURATION")}</span><h2>${escapeHtml(section.displayTitle || section.title)}</h2><p>${escapeHtml(section.subtitle || "")}</p></div><div class="section-side-actions"><a href="#front-section-${escapeHtml(section.id)}">${escapeHtml(section.ctaLabel || "더보기")}</a></div></div>
+      <div class="section-head"><div><span class="section-number">${String(index + 1).padStart(2, "0")}</span>${(section.badges || []).map(label => `<span class="front-badge">${escapeHtml(label)}</span>`).join("")}<h2>${escapeHtml(section.displayTitle || section.title)}</h2><p>${escapeHtml(section.subtitle || "")}</p></div></div>
       ${sectionContent}
     </section>`;
   }).join("") : '<section class="content-section"><div class="empty-preview">이번 달에 노출하도록 설정된 섹션이 없습니다.</div></section>';

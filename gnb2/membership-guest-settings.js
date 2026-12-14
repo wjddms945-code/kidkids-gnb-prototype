@@ -4,6 +4,7 @@
   const STORAGE_KEY = "kidkids_membership_curation_v2";
   const LEGACY_STORAGE_KEY = "kidkids_membership_curation_v1";
   const cardLimit = 8;
+  const previewLimit = 3; // 비회원이 상세까지 볼 수 있는 맛보기 카드 최대 개수
   const defaultFaqs = [
     { q: "멤버십전용관은 누가 이용할 수 있나요?", a: "멤버십전용관은 유료회원만 이용할 수 있는 전용 콘텐츠 공간입니다. 로그인 후 회원 등급에 따라 콘텐츠 접근이 결정됩니다." },
     { q: "유료회원이 되면 모든 콘텐츠를 이용할 수 있나요?", a: "네, 유료회원으로 전환하시면 멤버십 전용 콘텐츠를 모두 이용하실 수 있습니다." },
@@ -17,6 +18,8 @@
       // The old automatic mode could retain a dormant manual list.
       items: settings?.mode !== "latest" && Array.isArray(settings?.items) ? settings.items.slice(0, cardLimit) : [],
       replacements: Array.isArray(settings?.replacements) ? settings.replacements : [],
+      // 맛보기(비회원 상세 열람) 클립 ID 목록. 기본값은 모두 잠금
+      previews: [...new Set((Array.isArray(settings?.previews) ? settings.previews : []).map(String))],
       faqs: (Array.isArray(settings?.faqs) ? settings.faqs : defaultFaqs).map(faq => ({
         q: String(faq?.q ?? ""),
         a: String(faq?.a ?? ""),
@@ -24,6 +27,8 @@
       }))
     };
   }
+
+  const isPreview = (settings, item) => Boolean(item?.id) && settings.previews.includes(String(item.id));
 
   function isMemberClip(item) {
     const policy = item?.memberPolicyLabel || item?.memberPolicy;
@@ -35,10 +40,16 @@
     const hiddenSections = new Set((common?.sections || []).filter(section => section.visible === false).map(section => section.id));
     const seen = new Set();
     const cards = [];
-    for (const key of Object.keys(state?.months || {}).sort().reverse()) {
+    // 현재 운영 중인 월의 발행본만 기준으로 사용. 발행 후 임시저장·불러오기한 편성은 다시 발행하기 전까지 반영하지 않음
+    const monthKeys = Object.keys(state?.months || {}).sort().reverse();
+    const liveKey = state?.months?.[state.liveMonthKey]?.published?.sections
+      ? state.liveMonthKey
+      : monthKeys.find(key => state.months[key].published?.sections || state.months[key].status === "published");
+    for (const key of liveKey ? [liveKey] : []) {
       const month = state.months[key];
-      if (month.status !== "published") continue;
-      const items = (month.sections || [])
+      const publishedSections = month.published?.sections || month.sections;
+      if (!publishedSections) continue;
+      const items = publishedSections
         .filter(section => section.visible !== false && !hiddenSections.has(section.id))
         .flatMap(section => section.id === "solution" && Array.isArray(section.themeGroups)
           ? section.themeGroups.filter(theme => theme.visible !== false).flatMap(theme => theme.items || [])
@@ -116,5 +127,5 @@
     return "";
   }
 
-  global.MembershipGuestSettings = { normalize, isMemberClip, composeCards, readApplied, readFront, imageUrl, cardLimit };
+  global.MembershipGuestSettings = { normalize, isMemberClip, isPreview, composeCards, readApplied, readFront, imageUrl, cardLimit, previewLimit };
 })(window);

@@ -30,28 +30,16 @@
     </header>
 
     <section class="operation-header">
-      <div class="breadcrumb">콘텐츠 관리 <span>›</span> <b>멤버십전용관</b></div>
+      <div class="breadcrumb">멤버십관리 <span>›</span> <b id="breadcrumbCurrent">홈</b></div>
       <div class="operation-row">
         <div class="title-block">
-          <h1 id="operationTitle">멤버십전용관 편성 관리 - 홈</h1>
+          <h1 id="operationTitle">홈</h1>
           <p id="operationDescription">이번 달 편성·발행 상태와 Front 노출 현황을 확인합니다.</p>
         </div>
 
-        <div id="managementScopeBadge" class="management-scope-badge monthly" hidden><strong>월별 편성</strong><span>연·월 관리</span></div>
-
-        <div class="month-control">
-          <div class="month-select-wrap">
-            <select id="monthSelect" class="month-select" aria-label="편성 월 선택"></select>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 10 5 5 5-5"/></svg>
-          </div>
-          <button class="btn icon-only" id="createMonthBtn" title="신규 월 편성 생성" aria-label="신규 월 편성 생성">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-        </div>
-
         <div class="status-block">
-          <span class="status-label">상태</span>
           <span id="monthStatus" class="status-pill draft">임시저장</span>
+          <span id="monthPendingBadge" class="status-pill pending" hidden>미발행 수정사항</span>
         </div>
 
         <div class="operation-actions">
@@ -70,6 +58,14 @@
           <button class="btn primary" id="publishBtn">발행</button>
         </div>
       </div>
+      <div id="monthPicker" class="month-picker" aria-label="편성 연·월 선택">
+        <div class="month-picker-year">
+          <button id="monthPickerPrev" type="button" class="month-year-btn" aria-label="이전 연도">&lsaquo;</button>
+          <strong id="monthPickerYear">2026</strong>
+          <button id="monthPickerNext" type="button" class="month-year-btn" aria-label="다음 연도">&rsaquo;</button>
+        </div>
+        <div id="monthPickerGrid" class="month-picker-grid"></div>
+      </div>
       <nav class="admin-mode-tabs" aria-label="멤버십전용관 관리 메뉴">
         <button id="homeModeTab" class="admin-mode-tab active" data-admin-view="home"><span>01</span><strong>홈</strong></button>
         <button id="contentModeTab" class="admin-mode-tab" data-admin-view="content"><span>02</span><strong>콘텐츠 편성관리</strong></button>
@@ -85,25 +81,25 @@
           <div class="sidebar-head"><strong>관리 홈</strong></div>
           <nav class="main-menu-list" aria-label="홈 요약 항목">
             <button class="main-menu-item active" type="button" data-home-scroll="homeOperationCard"><span>01</span><strong>이번 달 운영 현황</strong></button>
-            <button class="main-menu-item" type="button" data-home-scroll="homeTodoCard"><span>02</span><strong>지금 처리할 일</strong></button>
-            <button class="main-menu-item" type="button" data-home-scroll="homeMonthCard"><span>03</span><strong>월별 편성 현황</strong></button>
-            <button class="main-menu-item" type="button" data-home-scroll="homeInsights"><span>04</span><strong>전환·인기 콘텐츠</strong></button>
-            <button class="main-menu-item" type="button" data-home-scroll="homeHistoryCard"><span>05</span><strong>최근 변경 이력</strong></button>
+            <button class="main-menu-item" type="button" data-home-scroll="homeMonthCard"><span>02</span><strong>월별 편성 현황</strong></button>
+            <button class="main-menu-item" type="button" data-home-scroll="homeInsights"><span>03</span><strong>전환·인기 콘텐츠</strong></button>
+            <button class="main-menu-item" type="button" data-home-scroll="homeHistoryCard"><span>04</span><strong>최근 변경 이력</strong></button>
           </nav>
         </div>
         <div id="mainSidebarMenu" class="sidebar-view">
           <div class="sidebar-head"><strong>공통 설정</strong></div>
           <nav class="main-menu-list" aria-label="공통 설정 항목">
             <button class="main-menu-item active" data-main-anchor="mainHeroSettings"><span>01</span><strong>히어로 배너</strong></button>
-            <button class="main-menu-item" data-main-anchor="sectionLayoutSettings"><span>02</span><strong>카테고리·섹션</strong></button>
-            <button class="main-menu-item" data-main-anchor="programMenuSettings"><span>03</span><strong>프로그램 메뉴</strong></button>
-            <button class="main-menu-item" data-main-anchor="promotionSettings"><span>04</span><strong>하단 프로모션</strong></button>
-            <button class="main-menu-item" data-main-anchor="guestSettings"><span>05</span><strong>비회원 화면</strong></button>
+            <button class="main-menu-item" data-main-anchor="programMenuSettings"><span>02</span><strong>프로그램 메뉴</strong></button>
+            <button class="main-menu-item" data-main-anchor="promotionSettings"><span>03</span><strong>하단 프로모션</strong></button>
+            <button class="main-menu-item" data-main-anchor="guestSettings"><span>04</span><strong>비회원 화면</strong></button>
           </nav>
         </div>
         <div id="contentSidebarMenu" class="sidebar-view" hidden>
           <div class="sidebar-head"><strong>콘텐츠 섹션</strong><span id="sectionTotal" class="section-count"></span></div>
           <nav id="sectionList" class="section-list" aria-label="멤버십전용관 섹션"></nav>
+          <div class="sidebar-divider"></div>
+          <button id="openStructureBtn" class="section-item" type="button"><span class="section-index">≡</span><span class="section-name">카테고리·레이아웃</span><span class="section-item-count"></span></button>
         </div>
         <div id="statsSidebarMenu" class="sidebar-view" hidden>
           <div class="sidebar-head"><strong>통계</strong></div>
@@ -149,11 +145,6 @@
               <div><span>마지막 수정</span><strong id="homeLastModified">-</strong><em id="homeLastModifiedBy">-</em></div>
               <div><span>등록 콘텐츠</span><strong id="homeCurrentContentCount">0개</strong></div>
             </div>
-          </section>
-
-          <section id="homeTodoCard" class="content-card home-todo-card">
-            <div class="home-card-head compact"><div><h2>지금 처리할 일</h2></div><em>최대 4개</em></div>
-            <div id="homeTodoList" class="home-todo-list"></div>
           </section>
 
           <section id="homeMonthCard" class="content-card home-month-card">
@@ -238,18 +229,6 @@
             </div>
           </div>
         </section>
-
-        <section id="sectionLayoutSettings" class="content-card management-card navigation-layout-card main-management-panel" data-main-panel="sectionLayoutSettings" hidden>
-          <div class="settings-card-head">
-            <div><h2>카테고리·섹션 통합 관리</h2></div>
-            <button id="addLayoutSectionBtn" class="btn primary small">+ 섹션 영역 추가</button>
-          </div>
-          <div class="layout-guide-head"><strong>레이아웃 테마</strong></div>
-          <div id="layoutThemeGuide" class="layout-theme-guide"></div>
-          <div class="layout-list-head"><span>순서</span><span>상단 카테고리명</span><span>연결 섹션</span><span>레이아웃 테마</span><span>카테고리</span><span>섹션</span><span>관리</span></div>
-          <div id="layoutSectionList" class="layout-section-list"></div>
-        </section>
-
         <section id="programMenuSettings" class="content-card management-card program-menu-settings main-management-panel" data-main-panel="programMenuSettings" hidden>
           <div class="settings-card-head">
             <div><h2>프로그램 원형 메뉴 관리</h2></div>
@@ -291,11 +270,11 @@
         </section>
         <section id="guestSettings" class="content-card management-card main-management-panel" data-main-panel="guestSettings" hidden>
           <div class="settings-card-head">
-            <div><h2>콘텐츠 미리보기</h2></div>
+            <div><h2>콘텐츠 미리보기 <span id="guestPreviewCount" class="admin-name-chip">맛보기 0/3</span></h2></div>
             <button id="guestAddClipBtn" class="btn small primary" type="button">+ 클립 추가</button>
           </div>
           <div class="guest-settings-body">
-            <p class="guest-help">최신 콘텐츠를 최대 8개까지 자동 노출합니다. 추가한 클립은 앞에 고정되며, 목록에서 원하는 카드를 교체할 수 있습니다.</p>
+            <p class="guest-help">최신 콘텐츠를 최대 8개까지 자동 노출합니다. 추가한 클립은 앞에 고정되며, 목록에서 원하는 카드를 교체할 수 있습니다. [맛보기 허용]을 켠 카드는 비회원이 눌러서 상세까지 볼 수 있습니다(최대 3개).</p>
             <div id="guestClipList" class="guest-settings-list"></div>
           </div>
           <div class="settings-card-head guest-faq-heading">
@@ -308,7 +287,26 @@
         </section>
         </div>
 
+        <section id="monthEmptyState" class="month-empty-state" hidden>
+          <strong id="monthEmptyTitle"></strong>
+          <p id="monthEmptyText"></p>
+          <button id="createMonthBtn" type="button" class="btn primary">신규 편성 생성</button>
+        </section>
+        <div id="monthReadonlyNote" class="month-readonly-note" hidden>운영이 종료된 편성입니다. 최종 발행된 편성 내용을 확인할 수 있으며, 수정은 불가능합니다.<span id="monthReadonlyBackup"></span></div>
+        <div id="editLockNote" class="edit-lock-note" hidden></div>
+
         <div id="contentManagementView" class="admin-view" hidden>
+        <section id="sectionLayoutSettings" class="content-card management-card navigation-layout-card main-management-panel" hidden>
+          <div class="settings-card-head">
+            <div><h2>카테고리·섹션 구성 관리 <span id="structureMonthChip" class="admin-name-chip">-</span></h2></div>
+            <div class="settings-head-actions"><button id="structureBackBtn" class="btn small" type="button">← 콘텐츠 편성으로</button><button id="addLayoutSectionBtn" class="btn primary small">+ 섹션 영역 추가</button></div>
+          </div>
+          <div class="layout-guide-head"><strong>레이아웃 테마</strong></div>
+          <div id="layoutThemeGuide" class="layout-theme-guide"></div>
+          <div class="layout-list-head"><span>순서</span><span>상단 카테고리명</span><span>연결 섹션</span><span>레이아웃 테마</span><span>카테고리</span><span>섹션</span><span>관리</span></div>
+          <div id="layoutSectionList" class="layout-section-list"></div>
+        </section>
+
         <section id="directCurationCard" class="content-card curation-card">
           <div class="exposure-settings">
             <div class="settings-card-head section-settings-head">
@@ -329,19 +327,17 @@
                 <div class="copy-feedback"><span class="copy-warning">권장 글자수를 초과했습니다. Front에서 줄바꿈이 발생할 수 있습니다.</span><span class="copy-count" data-count-for="sectionDisplayTitleInput">0 / 30</span></div>
               </div>
               <div class="copy-field">
-                <div class="copy-label-row"><label for="sectionBadgeInput">배지/라벨</label></div>
-                <input id="sectionBadgeInput" class="copy-input" data-copy-limit="15" />
-                <div class="copy-feedback"><span class="copy-warning">권장 글자수를 초과했습니다.</span><span class="copy-count" data-count-for="sectionBadgeInput">0 / 15</span></div>
+                <div class="copy-label-row"><span id="sectionBadgeLabel" class="badge-field-label">배지/라벨</span><span class="badge-field-hint">최대 2개</span></div>
+                <div class="badge-toggles" role="group" aria-labelledby="sectionBadgeLabel">
+                  <button type="button" class="badge-toggle" data-section-badge="인기" aria-pressed="false">인기</button>
+                  <button type="button" class="badge-toggle" data-section-badge="신규" aria-pressed="false">신규</button>
+                  <button type="button" class="badge-toggle" data-section-badge="추천" aria-pressed="false">추천</button>
+                </div>
               </div>
               <div class="copy-field wide">
                 <div class="copy-label-row"><label for="sectionSubtitleInput">보조문구</label></div>
                 <input id="sectionSubtitleInput" class="copy-input" data-copy-limit="60" />
                 <div class="copy-feedback"><span class="copy-warning">권장 글자수를 초과했습니다. Front에서 줄바꿈이 발생할 수 있습니다.</span><span class="copy-count" data-count-for="sectionSubtitleInput">0 / 60</span></div>
-              </div>
-              <div class="copy-field">
-                <div class="copy-label-row"><label for="sectionCtaInput">CTA 문구</label></div>
-                <input id="sectionCtaInput" class="copy-input" data-copy-limit="15" />
-                <div class="copy-feedback"><span class="copy-warning">권장 글자수를 초과했습니다.</span><span class="copy-count" data-count-for="sectionCtaInput">0 / 15</span></div>
               </div>
             </div>
 
@@ -413,7 +409,6 @@
             <div class="theme-manager-head">
               <div><h2>놀이 테마 관리</h2><p>선택한 월의 테마를 그룹 단위로 편성합니다.</p></div>
               <div class="theme-manager-actions">
-                <select id="themeMonthSelect" class="input" aria-label="테마 관리 월 선택"></select>
                 <button id="addThemeBtn" type="button" class="btn primary">+ 테마 등록</button>
               </div>
             </div>
@@ -559,7 +554,6 @@
                 <select id="historyAreaFilter" class="input">
                   <option value="all">전체</option>
                   <option value="hero">공통 설정 &gt; 히어로 배너</option>
-                  <option value="category">공통 설정 &gt; 카테고리·섹션</option>
                   <option value="program">공통 설정 &gt; 프로그램 메뉴</option>
                   <option value="promotion">공통 설정 &gt; 하단 프로모션</option>
                   <option value="guest">공통 설정 &gt; 비회원 화면</option>
@@ -659,6 +653,10 @@
           <div id="clipActiveFilters" class="clip-active-filters" hidden>
             <div id="clipActiveFilterList" class="clip-active-filter-list"></div>
             <button id="resetClipFiltersBtn" type="button">전체 초기화</button>
+          </div>
+          <div id="guestPreviewOption" class="guest-preview-option" hidden>
+            <label class="visibility-control"><span>맛보기로 추가</span><span class="toggle"><input id="guestPreviewOptionInput" type="checkbox" /><span class="toggle-track"></span></span><strong id="guestPreviewOptionLabel">OFF</strong></label>
+            <em id="guestPreviewOptionNote">ON이면 비회원이 이 카드를 눌러 상세까지 볼 수 있습니다.</em>
           </div>
           <div id="clipSearchSummary" class="clip-search-summary" aria-live="polite"></div>
           <div id="clipSearchResults" class="lookup-state clip-search-results"></div>
@@ -798,42 +796,29 @@
 
   <div id="copyMonthBackdrop" class="modal-backdrop" aria-hidden="true">
     <div class="modal copy-month-modal" role="dialog" aria-modal="true" aria-labelledby="copyMonthTitle">
-      <div class="modal-head">
+      <div class="modal-head copy-month-head">
         <h3 id="copyMonthTitle">편성 불러오기</h3>
+        <button id="copyMonthClose" type="button" class="modal-close" aria-label="닫기">&times;</button>
       </div>
       <div class="modal-body copy-month-body">
-        <div class="copy-month-direction" role="tablist" aria-label="편성 복사 방향">
-          <button type="button" class="active" data-copy-direction="pull" role="tab" aria-selected="true">선택 월 → 현재 월</button>
-          <button type="button" data-copy-direction="push" role="tab" aria-selected="false">현재 월 → 다른 월</button>
+        <p class="copy-month-description">이전에 발행한 콘텐츠를 불러와 현재 편성에 활용할 수 있습니다.</p>
+        <div class="copy-month-current"><span>현재 선택 월</span><strong id="copyMonthCurrent"></strong></div>
+        <div class="copy-month-picker">
+          <label class="field">
+            <span>불러올 편성 월</span>
+            <select id="copySourceMonthKey" class="input" aria-label="불러올 편성 월"></select>
+          </label>
+          <button id="copySourcePreviewBtn" type="button" class="btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+            미리보기
+          </button>
         </div>
-        <p id="copyMonthDescription" class="copy-month-description"></p>
-        <div class="copy-month-target"><span>적용 대상</span><strong id="copyMonthTarget"></strong></div>
-        <div id="copySourcePicker" class="copy-month-picker" aria-label="불러올 연도와 월 선택">
-          <label class="field">
-            <span>연도</span>
-            <select id="copySourceYear" class="input" aria-label="불러올 연도"></select>
-          </label>
-          <label class="field">
-            <span>월</span>
-            <select id="copySourceMonth" class="input" aria-label="불러올 월"></select>
-          </label>
-        </div>
-        <div id="copyTargetPicker" class="copy-month-picker" aria-label="복사할 대상 연도와 월 선택" hidden>
-          <label class="field">
-            <span>대상 연도</span>
-            <input id="copyTargetYear" class="input" type="number" inputmode="numeric" min="2000" max="2100" aria-label="복사할 대상 연도" />
-          </label>
-          <label class="field">
-            <span>대상 월</span>
-            <select id="copyTargetMonth" class="input" aria-label="복사할 대상 월"></select>
-          </label>
-        </div>
-        <div id="copyMonthSourceInfo" class="copy-month-source-info" aria-live="polite"></div>
-        <p id="copyMonthWarning" class="copy-month-warning"></p>
+        <p id="copyMonthSourceInfo" class="copy-month-note" aria-live="polite"></p>
+        <p id="copyMonthLock" class="copy-month-lock" role="alert" hidden></p>
       </div>
       <div class="modal-foot">
         <button id="copyMonthCancel" class="btn">취소</button>
-        <button id="copyMonthApply" class="btn danger">선택 월 불러오기</button>
+        <button id="copyMonthApply" class="btn dark">불러오기</button>
       </div>
     </div>
   </div>

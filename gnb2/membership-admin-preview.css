@@ -66,6 +66,7 @@ button { cursor:pointer; }
 .section-controls { margin-left:auto; display:flex; gap:6px; }
 .section-controls button { width:37px; height:37px; border:1px solid #d9dbe0; border-radius:50%; background:transparent; }
 .section-controls button:hover { color:#fff; background:var(--ink); border-color:var(--ink); }
+.section-head .front-badge + .front-badge { margin-left:5px; }
 .section-side-actions { margin-left:auto; display:flex; align-items:center; gap:17px; }
 .section-side-actions > a { color:#555d6c; font-size:10px; font-weight:750; text-decoration:none; border-bottom:1px solid #818795; padding-bottom:3px; }
 .featured-front-card { position:relative; min-height:250px; margin-bottom:28px; padding:38px; overflow:hidden; border-radius:16px; color:#fff; background:#202738 center/cover no-repeat; display:flex; flex-direction:column; justify-content:flex-end; }
@@ -160,3 +161,8 @@ footer strong { color:#fff; }
 @media (max-width:900px) { .site-header nav{display:none}.content-grid,.layout-monthly-pick .content-grid{grid-template-columns:repeat(2,1fr)}.monthly-intro-card{grid-column:1/-1}.preview-bar p{display:none}.hero-inner h1{max-width:430px;font-size:36px}.promotion-banner{margin-left:20px;margin-right:20px} }
 @media (max-width:520px) { .content-grid,.layout-monthly-pick .content-grid{grid-template-columns:1fr}.preview-bar-inner,.site-header-inner,.hero-inner,.section-nav,.content-section{padding-left:18px;padding-right:18px}.preview-bar div span{display:none}.hero-inner h1{font-size:32px}.content-section{padding-top:48px}.section-controls{display:none} }
 
+
+/* QA 보정: 미리보기에서 이동하지 않는 영역은 클릭 가능한 것처럼 보이지 않도록 처리 */
+.site-logo, .site-header nav a, .site-actions button, .featured-front-card button { cursor:default; }
+.preview-notice { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:200; max-width:min(560px,calc(100vw - 40px)); padding:12px 18px; border-radius:10px; background:rgba(17,22,31,.94); color:#fff; font-size:13px; line-height:1.5; box-shadow:0 12px 34px rgba(0,0,0,.28); word-break:break-all; }
+.preview-notice[hidden] { display:none; }
