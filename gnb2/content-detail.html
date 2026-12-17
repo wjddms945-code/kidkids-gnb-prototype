@@ -1853,6 +1853,37 @@
       root.appendChild(el("p", { class: "detail-desc", text: "요청하신 콘텐츠(id: " + id + ")를 찾을 수 없습니다." }));
     }
 
+    // 관리자가 편성하거나 비회원 맛보기로 선택한 클립(숫자 ID)을 저장된 관리자 데이터에서 찾아 상세 화면용 데이터로 변환
+    function buildAdminClipContent(id){
+      try {
+        var raw = window.localStorage.getItem("kidkids_membership_curation_v2");
+        if(!raw) return null;
+        var state = JSON.parse(raw), found = null;
+        function scan(list){ (list || []).forEach(function(item){ if(!found && item && String(item.id) === String(id) && item.source !== "url") found = item; }); }
+        Object.keys(state.months || {}).forEach(function(key){
+          (state.months[key].sections || []).forEach(function(section){
+            scan(section.items);
+            (section.themeGroups || []).forEach(function(theme){ scan(theme.items); });
+          });
+        });
+        var guest = (state.appliedCommonSettings && state.appliedCommonSettings.guest) || (state.commonSettings && state.commonSettings.guest) || {};
+        scan(guest.items);
+        (guest.replacements || []).forEach(function(entry){ scan([entry && entry.item]); });
+        if(!found) return null;
+        var typeLabel = found.materialTypeLabel || found.type || "";
+        var type = /동영상|애니메이션|영상/.test(typeLabel) ? "video" : /슬라이드/.test(typeLabel) ? "slide" : "worksheet";
+        var topic = found.topicLabel || found.topic || "";
+        return {
+          type: type,
+          title: found.displayTitle || found.title || ("클립 " + id),
+          thumbnail: found.thumbnail || found.baseThumbnail || "",
+          description: "비회원에게 맛보기로 공개된 콘텐츠입니다. 전체 자료는 멤버십 회원이 이용할 수 있어요.",
+          tags: ["맛보기"].concat([topic, typeLabel].filter(Boolean)),
+          originalDetailUrl: "", actionType: "none", videoUrl: "", downloadUrl: ""
+        };
+      } catch(e){ return null; }
+    }
+
     function boot(){
       var params = new URLSearchParams(window.location.search);
       // Directly opening this prototype file has no card id in the URL.
@@ -1860,7 +1891,7 @@
       // falls into the confusing "id: (없음)" error state. Card links that
       // provide ?id= keep using their requested content unchanged.
       var id = params.get("id") || "st-32";
-      var content = id ? CONTENT_DATA[id] : null;
+      var content = id ? (CONTENT_DATA[id] || buildAdminClipContent(id)) : null;
       if(content){
         // attaches the lookup key onto the item itself so resolveReviewType
         // has a stable id to hash for the deterministic demo-type split.

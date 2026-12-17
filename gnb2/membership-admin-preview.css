@@ -141,17 +141,14 @@ button { cursor:pointer; }
 .content-meta { display:flex; align-items:center; gap:7px; color:var(--sub); font-size:9.5px; }
 .content-meta span + span::before { content:"·"; margin-right:7px; }
 .empty-preview { grid-column:1/-1; padding:80px 20px; border:1px dashed #cfd2d8; border-radius:12px; color:var(--sub); text-align:center; font-size:12px; }
-.promotion-banner { position:relative; max-width:1264px; min-height:250px; margin:0 auto 100px; padding:48px; overflow:hidden; border-radius:18px; color:#fff; background:linear-gradient(120deg,#4d2c1b,#9a5b28); }
+.promotion-banner { position:relative; max-width:1264px; min-height:250px; margin:0 auto 100px; padding:48px; overflow:hidden; border-radius:6px; color:#fff; background:linear-gradient(90deg, #7A3009 0%, #A74706 100%); }
 .promotion-banner[hidden] { display:none; }
 .promotion-banner::after { content:""; position:absolute; width:330px; height:330px; right:-80px; top:-90px; border-radius:50%; background:rgba(255,255,255,.1); }
 .promotion-banner.image-mode::after { display:none; }
 .promotion-banner > * { position:relative; z-index:1; }
 .promotion-banner .promo-badge { display:inline-flex; padding:5px 9px; border-radius:999px; color:#4c2d16; background:#ffd59b; font-size:8px; font-weight:900; }
-.promotion-banner.is-light { color:#202633; }
-.promotion-banner.is-light .promo-badge { color:#fff; background:#303746; }
 .promotion-banner h2 { margin:17px 0 9px; font-size:31px; letter-spacing:-.045em; }
 .promotion-banner p { margin:0 0 24px; color:rgba(255,255,255,.72); font-size:11px; }
-.promotion-banner.is-light p { color:rgba(32,38,51,.68); }
 .promotion-banner a { display:inline-flex; align-items:center; height:38px; padding:0 14px; border-radius:999px; color:#442915; background:#fff; text-decoration:none; font-size:9.5px; font-weight:850; }
 .promotion-banner.image-mode a { position:absolute; right:32px; bottom:32px; color:#fff; background:#f02f73; }
 .promo-image-empty { position:absolute; inset:0; display:grid; place-items:center; color:#697386; font-size:12px; font-weight:750; }
@@ -166,3 +163,8 @@ footer strong { color:#fff; }
 .site-logo, .site-header nav a, .site-actions button, .featured-front-card button { cursor:default; }
 .preview-notice { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:200; max-width:min(560px,calc(100vw - 40px)); padding:12px 18px; border-radius:10px; background:rgba(17,22,31,.94); color:#fff; font-size:13px; line-height:1.5; box-shadow:0 12px 34px rgba(0,0,0,.28); word-break:break-all; }
 .preview-notice[hidden] { display:none; }
+
+/* 하단 프로모션 여러 개일 때 순환 표시 */
+.promo-dots { position:absolute; left:50%; bottom:14px; z-index:3; display:flex; gap:7px; transform:translateX(-50%); }
+.promo-dots button { width:8px; height:8px; padding:0; border:0; border-radius:50%; background:rgba(255,255,255,.45); cursor:pointer; }
+.promo-dots button.active { width:22px; border-radius:6px; background:#fff; }

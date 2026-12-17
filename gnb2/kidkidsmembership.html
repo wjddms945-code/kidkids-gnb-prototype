@@ -96,11 +96,14 @@ document.addEventListener('DOMContentLoaded', async function() {
         'const guestService = window.MembershipGuestSettings;',
         'const guest = isGuest ? guestService?.readFront() : null;',
         'const cards = guest ? guestService.composeCards(guest.settings, guest.latest).map(row => row.item) : null;',
+        'const previewIds = new Set(guest ? guest.settings.previews : []);',
+        'let previewShown = 0;',
         'const lockItems = cards?.length ? cards.map(item => {',
         '  const image = guestService.imageUrl(item.thumbnail);',
-        '  return { id: item.id, title: item.displayTitle || item.title, guestCustom: "yes",',
+        '  const preview = previewIds.has(String(item.id)) && previewShown < guestService.previewLimit && Boolean(++previewShown);',
+        '  return { id: item.id, title: item.displayTitle || item.title, guestCustom: "yes", preview, locked: !preview, previewFlag: preview ? "yes" : "no", dim: preview ? "0" : ".34",',
         '    thumbnail: image ? "center / cover no-repeat url(" + JSON.stringify(image) + "), #161621" : "#161621" };',
-        '}) : this.attachBadge([...d.member, ...d.news].slice(0, 8));'
+        '}) : this.attachBadge([...d.member, ...d.news].slice(0, 8)).map(item => ({ ...item, preview: false, locked: true, previewFlag: "no", dim: ".34" }));'
       ].join('\n'))
       .replace('const faqs = faqData.map', 'const visibleFaqs = guest ? guest.settings.faqs.filter(f => f.visible && f.q && f.a) : faqData;\n      const faqs = visibleFaqs.map')
       .replace('heroTiles, bannerTiles, benefits, faqs, filters,', 'heroTiles, bannerTiles, benefits, faqs, hasFaqs: faqs.length > 0, filters,')
@@ -109,7 +112,13 @@ document.addEventListener('DOMContentLoaded', async function() {
       .replace('<button onclick="{{ f.toggle }}"', '<button onclick="{{ f.toggle }}" aria-expanded="{{ f.open }}"')
       .replace('padding:0 22px 22px;font-size:15px;', 'padding:0 22px 22px;white-space:pre-line;font-size:15px;')
       .replace('<div class="mk-lock-thumb" data-mkt="{{ item.id }}"', '<div class="mk-lock-thumb" data-guest-custom="{{ item.guestCustom }}" data-mkt="{{ item.id }}" role="img" aria-label="{{ item.title }}"')
-      .replace(/(\.mk-lock-item:nth-child\(\d+\) \.mk-lock-thumb)(?=\{background-image:)/g, '$1:not([data-guest-custom="yes"])');
+      .replace(/(\.mk-lock-item:nth-child\(\d+\) \.mk-lock-thumb)(?=\{background-image:)/g, '$1:not([data-guest-custom="yes"])')
+      // 맛보기: 관리자가 허용한 카드만 잠금을 풀고 클릭 시 상세로 이동(나머지는 기존처럼 잠금)
+      .replace('<div class="mk-lock-item" style="', '<div class="mk-lock-item" data-guest-preview="{{ item.previewFlag }}" style="')
+      .replace(/<div style="position:absolute;inset:0;background:rgba\(0,0,0,\.34\)"><\/div>(\s*<\/div>\s*<div style="position:absolute;top:44%)/, '<div style="position:absolute;inset:0;background:rgba(0,0,0,{{ item.dim }})"></div>$1')
+      .replace(/(<div style="position:absolute;top:44%;left:50%;transform:translate\(-50%,-50%\);width:54px;[^>]*>🔒<\/div>)(\s*)(<span style="position:absolute;left:50%;bottom:14px;[^>]*>MEMBERSHIP ONLY<\/span>)/, '<sc-if value="{{ item.locked }}" hint-placeholder-val="{{ true }}">$1$2$3</sc-if><sc-if value="{{ item.preview }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;left:12px;top:12px;padding:4px 10px;border-radius:6px;background:linear-gradient(135deg,#00c389,#0aa5ff);font-size:11px;font-weight:800;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.35)">맛보기</span><span style="position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:4px 10px;border-radius:6px;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.35);font-size:10px;font-weight:800;color:#fff;white-space:nowrap">클릭해서 미리 보기</span></sc-if>')
+      .replace('.mk-lock-item:hover .mk-lock-thumb{', '.mk-lock-item[data-guest-preview="yes"]{cursor:pointer}.mk-lock-item:hover .mk-lock-thumb{')
+      .replace('.mk2-irow, .mk2-themefeature";', ".mk2-irow, .mk2-themefeature, .mk-lock-item[data-guest-preview='yes']\";");
 
     const uuids = Object.keys(manifest);
     setStatus('Unpacking ' + uuids.length + ' assets...');

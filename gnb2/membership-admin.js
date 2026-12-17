@@ -24,19 +24,9 @@
     { id: "future-ranking", label: "미래교육 랭킹형", description: "안내 바와 2열 순위 리스트", cards: 10 }
   ];
 
-  const promotionPresets = [
-    { id: "red", label: "빨강", gradient: "linear-gradient(120deg,#5d1016,#b82d36 58%,#e1644f)" },
-    { id: "pink", label: "분홍", gradient: "linear-gradient(120deg,#701744,#c12e72 58%,#ee7199)" },
-    { id: "orange", label: "주황", gradient: "linear-gradient(120deg,#7b2d0d,#d2641c 58%,#f39a3c)" },
-    { id: "yellow", label: "노랑", gradient: "linear-gradient(120deg,#9d6a05,#e4ad20 55%,#ffd86a)", light: true },
-    { id: "green", label: "초록", gradient: "linear-gradient(120deg,#123d2d,#257c57 58%,#63b67d)" },
-    { id: "blue", label: "파랑", gradient: "linear-gradient(120deg,#12386a,#2769b4 58%,#64a5e8)" },
-    { id: "navy", label: "남색", gradient: "linear-gradient(120deg,#111b37,#23345f 58%,#465c8c)" },
-    { id: "purple", label: "보라", gradient: "linear-gradient(120deg,#32164f,#6b3490 58%,#a36ac5)" },
-    { id: "brown", label: "브라운", gradient: "linear-gradient(120deg,#4d2c1b,#9a5b28 58%,#c57c3d)" },
-    { id: "black", label: "검정", gradient: "linear-gradient(120deg,#080a0f,#202631 58%,#3b4350)" },
-    { id: "white", label: "흰색", gradient: "linear-gradient(120deg,#ffffff,#f0f2f6 58%,#dfe4ec)", light: true }
-  ];
+  // 하단 프로모션 배경 스타일 11종은 membership-promo-styles.js에서 정의합니다(관리자·전체 미리보기·Front 공통).
+  const PromoStyles = window.MembershipPromoStyles;
+  const promotionPresets = PromoStyles.presets;
 
   const sectionBlueprints = [
     { id: "popular", adminName: "인기 콘텐츠", displayTitle: "지금 많이 보는 콘텐츠", subtitle: "선생님들이 가장 많이 찾는 멤버십 자료예요.", badge: "인기", ctaLabel: "전체 보기", visible: true, layoutTheme: "popular-ranking" },
@@ -79,6 +69,62 @@
     return items.map(([label, badge, color, icon], index) => ({ id: `program-shortcut-${index + 1}`, label, badge, color, icon, url: `/program/${index + 1}`, visible: true }));
   }
 
+  /*
+   * 노출 기간 (히어로 배너·하단 프로모션 공통)
+   * - displayType "always": 상시 노출 (시작·종료 일시 없음)
+   * - displayType "period": 시작 일시(startDate startTime) ~ 종료 일시(endDate endTime), 한국 시간 기준, 분 단위
+   *   종료 시각은 해당 분(예: 18:00)이 끝날 때까지 노출합니다. 종료 시각 기본값 23:59는 종료일 하루 종일 노출입니다.
+   * - 시각이 없는 이전 데이터는 시작 00:00 / 종료 23:59로 보아 기존(날짜 기준) 동작과 같습니다.
+   * 노출 ON/OFF 토글이 우선합니다. OFF이면 기간과 무관하게 노출하지 않습니다.
+   */
+  const SCHEDULE_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+  const SCHEDULE_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const SCHEDULE_DEFAULT_START_TIME = "00:00";
+  const SCHEDULE_DEFAULT_END_TIME = "23:59";
+
+  function normalizeSchedule(item) {
+    const isPeriod = item?.displayType === "period";
+    return {
+      displayType: isPeriod ? "period" : "always",
+      startDate: isPeriod && SCHEDULE_DATE_PATTERN.test(item.startDate || "") ? item.startDate : "",
+      startTime: isPeriod ? (SCHEDULE_TIME_PATTERN.test(item.startTime || "") ? item.startTime : SCHEDULE_DEFAULT_START_TIME) : "",
+      endDate: isPeriod && SCHEDULE_DATE_PATTERN.test(item.endDate || "") ? item.endDate : "",
+      endTime: isPeriod ? (SCHEDULE_TIME_PATTERN.test(item.endTime || "") ? item.endTime : SCHEDULE_DEFAULT_END_TIME) : ""
+    };
+  }
+
+  // 하단 프로모션은 common.visible, 히어로 배너는 visible에 노출 여부를 저장합니다.
+  function scheduleVisible(item) {
+    return item?.common ? item.common.visible !== false : item?.visible !== false;
+  }
+
+  // 현재 한국 시간을 "YYYY-MM-DD HH:MM" 로 반환 (문자열 비교로 선후를 판단)
+  function scheduleNowKey() {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    }).formatToParts(new Date()).reduce((acc, part) => { acc[part.type] = part.value; return acc; }, {});
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+  }
+
+  function scheduleStatus(item, now = scheduleNowKey()) {
+    if (!scheduleVisible(item)) return { key: "off", label: "비노출" };
+    if (item.displayType !== "period") return { key: "live", label: "노출 중" };
+    if (!item.startDate || !item.endDate || !item.startTime || !item.endTime) return { key: "incomplete", label: "기간 미설정" };
+    const startAt = `${item.startDate} ${item.startTime}`;
+    const endAt = `${item.endDate} ${item.endTime}`;
+    if (startAt >= endAt) return { key: "incomplete", label: "기간 오류" };
+    if (now < startAt) return { key: "scheduled", label: "노출 예정" };
+    if (now > endAt) return { key: "ended", label: "종료" };
+    return { key: "live", label: "노출 중" };
+  }
+
+  const scheduleDateLabel = value => String(value || "").replace(/-/g, ".");
+  const scheduleBoundText = (date, time) => `${scheduleDateLabel(date)} ${time || ""}`.trim();
+  const schedulePeriodComplete = item => Boolean(item.startDate && item.endDate && item.startTime && item.endTime);
+  const scheduleText = item => item.displayType === "period"
+    ? (schedulePeriodComplete(item) ? `${scheduleBoundText(item.startDate, item.startTime)} ~ ${scheduleBoundText(item.endDate, item.endTime)}` : "기간 미설정")
+    : "상시";
+
   function defaultHeroBanner(monthKey, index = 0) {
     const winter = monthKey === "2026-11";
     return {
@@ -88,7 +134,12 @@
       subtitle: winter ? "깊어가는 가을, 수업과 놀이에 필요한 프리미엄 콘텐츠를 만나보세요." : "수업과 놀이에 필요한 프리미엄 콘텐츠를\n한곳에서 만나보세요.",
       badge: winter ? "NOVEMBER MEMBERSHIP" : "MEMBERS ONLY",
       image: winter ? "1.png" : "이미지/추석행사 All-in-one.png",
-      visible: true
+      visible: true,
+      displayType: "always",
+      startDate: "",
+      startTime: "",
+      endDate: "",
+      endTime: ""
     };
   }
 
@@ -101,7 +152,7 @@
         title: winter ? "겨울 준비, 쇼핑몰에서 한 번에" : "가을 준비, 쇼핑몰에서 한 번에",
         subtitle: winter ? "겨울 놀이와 행사에 필요한 상품을 기획전에서 만나보세요." : "가을 놀이와 행사에 필요한 상품을 기획전에서 만나보세요.",
         ctaLabel: winter ? "겨울 기획전 바로가기" : "가을 기획전 바로가기",
-        colorPreset: winter ? "navy" : "brown"
+        colorPreset: winter ? "navy" : PromoStyles.defaultId
       },
       image: { imageUrl: "", ctaLabel: "바로가기" },
       common: { linkUrl: "/shop/exhibition/season", openNewWindow: false, visible: true }
@@ -136,12 +187,34 @@
     };
   }
 
+  /*
+   * 하단 프로모션은 히어로 배너처럼 목록(promotions)으로 등록합니다.
+   * 이전 버전 호환: 단일 promotion 객체만 저장된 데이터는 목록의 첫 항목으로 옮깁니다.
+   * 목록이 빈 배열이면 하단 프로모션을 노출하지 않는 상태로 그대로 유지합니다.
+   */
+  function normalizePromotions(settings, monthKey, stamp) {
+    const source = Array.isArray(settings?.promotions)
+      ? settings.promotions
+      : [settings?.promotion];
+    return source.map((saved, index) => {
+      const base = normalizePromotion(saved, monthKey);
+      return {
+        ...base,
+        id: saved?.id || `promotion-${index + 1}`,
+        label: saved?.label || base.design.badge || `하단 프로모션 ${index + 1}`,
+        ...normalizeSchedule(saved),
+        createdAt: saved?.createdAt || stamp,
+        updatedAt: saved?.updatedAt || saved?.createdAt || stamp
+      };
+    });
+  }
+
   function defaultPageSettings(monthKey) {
     return {
       heroBanners: [defaultHeroBanner(monthKey)],
       categories: defaultCategories(monthKey),
       programShortcuts: defaultProgramShortcuts(),
-      promotion: defaultPromotion(monthKey)
+      promotions: normalizePromotions({ promotion: defaultPromotion(monthKey) }, monthKey, "")
     };
   }
 
@@ -355,6 +428,7 @@
     const normalizedHeroBanners = clone(basePageSettings.heroBanners || referenceMonth.pageSettings.heroBanners).map((banner, index) => ({
       ...banner,
       label: banner.label || `히어로 배너 ${index + 1}`,
+      ...normalizeSchedule(banner),
       createdAt: banner.createdAt || commonModifiedAt,
       updatedAt: banner.updatedAt || banner.createdAt || commonModifiedAt
     }));
@@ -365,7 +439,7 @@
         heroBanners: normalizedHeroBanners,
         categories: clone(basePageSettings.categories || referenceMonth.pageSettings.categories),
         programShortcuts: clone(basePageSettings.programShortcuts || referenceMonth.pageSettings.programShortcuts),
-        promotion: normalizePromotion(basePageSettings.promotion, "2026-10")
+        promotions: normalizePromotions(basePageSettings, "2026-10", commonModifiedAt)
       },
       sections: [], // 이전 버전 호환용. 섹션 구성은 각 월의 편성 데이터에 저장
       guest: guestService.normalize(savedCommon.guest),
@@ -373,6 +447,7 @@
       modifiedBy: savedCommon.modifiedBy || referenceMonth.modifiedBy || USER_NAME,
       history: Array.isArray(savedCommon.history) ? savedCommon.history : []
     };
+    delete normalized.commonSettings.pageSettings.promotion; // 단일 promotion → promotions 목록으로 이전됨
     // Front 노출 요약은 편집 중인 공통 설정이 아니라 마지막으로
     // "공통 설정 적용"한 스냅샷을 기준으로 계산한다.
     normalized.appliedCommonSettings = clone(normalized.appliedCommonSettings || normalized.commonSettings);
@@ -406,7 +481,8 @@
         ...banner,
         id: banner.id || `hero-banner-${index + 1}-${Date.now()}`,
         label: banner.label || `히어로 배너 ${index + 1}`,
-        visible: banner.visible !== false
+        visible: banner.visible !== false,
+        ...normalizeSchedule(banner)
       }));
       month.pageSettings.categories = month.pageSettings.categories || defaultCategories(monthKey);
       month.pageSettings.programShortcuts = (month.pageSettings.programShortcuts || defaultProgramShortcuts()).map((item, index) => ({
@@ -418,7 +494,9 @@
         url: item.url || "#",
         visible: item.visible !== false
       }));
-      month.pageSettings.promotion = normalizePromotion(month.pageSettings.promotion, monthKey);
+      // 이전 저장본의 단일 promotion은 previousSettings 기준으로 목록(promotions)에 옮깁니다.
+      month.pageSettings.promotions = normalizePromotions(previousSettings, monthKey, month.modifiedAt || "");
+      delete month.pageSettings.promotion;
       month.sections = (month.sections || []).map((section, index) => {
         const blueprint = sectionBlueprints.find(item => item.id === section.id) || sectionBlueprints[index] || {};
         const normalizedTheme = layoutThemes.some(theme => theme.id === section.layoutTheme)
@@ -525,6 +603,9 @@
   let heroManagerMode = "list";
   let heroEditorIsNew = false;
   let activeHeroBannerId = state.commonSettings.pageSettings.heroBanners[0].id;
+  let promoManagerMode = "list";
+  let promoEditorIsNew = false;
+  let activePromotionId = state.commonSettings.pageSettings.promotions[0]?.id || "";
   let categoryDragId = null;
   let layoutDragId = null;
   let layoutPreviewTargetId = null;
@@ -563,6 +644,10 @@
   function currentHeroBanner() {
     const banners = commonPageSettings().heroBanners;
     return banners.find(banner => banner.id === activeHeroBannerId) || banners[0];
+  }
+  function currentPromotion() {
+    const promotions = commonPageSettings().promotions;
+    return promotions.find(promotion => promotion.id === activePromotionId) || promotions[0];
   }
 
   function formatMonth(key) {
@@ -607,6 +692,7 @@
     if (/삭제/.test(action)) return "삭제";
     if (/추가|등록|생성/.test(action)) return "등록";
     if (/순서/.test(action)) return "순서 변경";
+    if (/노출 기간|상시|기간 지정/.test(action)) return "수정";
     if (/노출|새창 열기/.test(action)) return "노출 ON/OFF";
     if (/이미지|썸네일|아이콘/.test(action)) return "이미지 변경";
     if (/타이틀|문구|메뉴명|설명|배지|CTA/.test(action)) return "문구 수정";
@@ -620,6 +706,7 @@
     if (/CTA/.test(action)) return "CTA";
     if (/링크/.test(action)) return "연결 URL";
     if (/순서/.test(action)) return "노출 순서";
+    if (/노출 기간|상시|기간 지정/.test(action)) return "노출 기간";
     if (/노출/.test(action)) return "노출 상태";
     if (/이미지|썸네일|아이콘/.test(action)) return "이미지";
     if (/발행/.test(action)) return "멤버십전용관 발행";
@@ -1138,6 +1225,8 @@
       activeMainPanelId = panel;
       heroManagerMode = "list";
       heroEditorIsNew = false;
+      promoManagerMode = "list";
+      promoEditorIsNew = false;
     }
     if (view === "content") {
       contentDestination = "section";
@@ -1248,6 +1337,92 @@
     updateCopyCounter(input);
   }
 
+  /*
+   * 노출 기간 입력 영역 (히어로 배너 편집기: prefix "hero", 하단 프로모션 편집기: prefix "promo")
+   * 마크업은 membership_admin.html의 #heroSchedule / #promoSchedule 입니다.
+   */
+  function renderScheduleFields(prefix, item) {
+    const isPeriod = item.displayType === "period";
+    $(`#${prefix}ScheduleAlways`).checked = !isPeriod;
+    $(`#${prefix}SchedulePeriod`).checked = isPeriod;
+    const fields = { StartDate: item.startDate, StartTime: item.startTime, EndDate: item.endDate, EndTime: item.endTime };
+    Object.entries(fields).forEach(([suffix, value]) => {
+      const input = $(`#${prefix}${suffix}`);
+      input.value = value || "";
+      input.disabled = !isPeriod;
+    });
+    $(`#${prefix}StartDate`).max = $(`#${prefix}EndDate`).value || "";
+    $(`#${prefix}EndDate`).min = $(`#${prefix}StartDate`).value || "";
+    const status = scheduleStatus(item);
+    const box = $(`#${prefix}ScheduleStatus`);
+    box.className = `schedule-status schedule-chip ${status.key}`;
+    box.textContent = status.key === "off" ? "노출 OFF · 기간과 관계없이 노출되지 않습니다" : `현재 ${status.label}${isPeriod && status.key !== "incomplete" ? ` · ${scheduleText(item)}` : ""}`;
+  }
+
+  // 노출 기간 입력값을 대상 객체에 반영하고 이력을 남깁니다. 저장 전 검증은 validateSchedule에서 합니다.
+  function bindScheduleFields(prefix, getItem, historyLabel, historyArea, afterChange) {
+    const record = (item, before, after) => {
+      item.updatedAt = nowText();
+      setDirty();
+      // 배너명에 "등록"·"프로그램" 같은 단어가 있어도 영역·유형이 바뀌지 않도록 명시합니다.
+      recordHistory(`${historyLabel} ‘${item.label}’ 노출 기간 수정`, { ...historyArea, type: "수정", item: "노출 기간", before, after });
+      renderHistory();
+      renderAudit();
+      afterChange(item);
+    };
+    $$(`input[name="${prefix}ScheduleType"]`).forEach(input => input.addEventListener("change", () => {
+      const item = getItem();
+      if (!item || !input.checked) return;
+      const before = scheduleText(item);
+      item.displayType = input.value === "period" ? "period" : "always";
+      // 기간 지정을 처음 고르면 시각은 하루 종일(00:00 ~ 23:59)로 채워 둡니다. 날짜는 직접 입력합니다.
+      if (item.displayType === "period") {
+        item.startTime = item.startTime || SCHEDULE_DEFAULT_START_TIME;
+        item.endTime = item.endTime || SCHEDULE_DEFAULT_END_TIME;
+      }
+      record(item, before, item.displayType === "period" ? "기간 지정" : "상시");
+    }));
+    [
+      ["StartDate", "startDate", "시작일", scheduleDateLabel],
+      ["StartTime", "startTime", "시작 시각", value => value],
+      ["EndDate", "endDate", "종료일", scheduleDateLabel],
+      ["EndTime", "endTime", "종료 시각", value => value]
+    ].forEach(([suffix, key, label, format]) => {
+      $(`#${prefix}${suffix}`).addEventListener("change", event => {
+        const item = getItem();
+        if (!item) return;
+        const before = item[key] ? format(item[key]) : "-";
+        item[key] = event.target.value;
+        record(item, `${label} ${before}`, `${label} ${item[key] ? format(item[key]) : "-"}`);
+      });
+    });
+  }
+
+  // 저장(등록·수정 완료) 전 검증. 오류 메시지를 반환하고, 통과하면 "상시"일 때 날짜·시각을 비웁니다.
+  function validateSchedule(item, prefix) {
+    if (item.displayType !== "period") {
+      item.startDate = "";
+      item.startTime = "";
+      item.endDate = "";
+      item.endTime = "";
+      return "";
+    }
+    const required = [
+      ["startDate", "StartDate", "노출 시작일을 입력해 주세요."],
+      ["startTime", "StartTime", "노출 시작 시각을 입력해 주세요."],
+      ["endDate", "EndDate", "노출 종료일을 입력해 주세요."],
+      ["endTime", "EndTime", "노출 종료 시각을 입력해 주세요."]
+    ];
+    for (const [key, suffix, message] of required) {
+      if (!item[key]) { $(`#${prefix}${suffix}`).focus(); return message; }
+    }
+    if (`${item.startDate} ${item.startTime}` >= `${item.endDate} ${item.endTime}`) {
+      $(`#${prefix}EndDate`).focus();
+      return "종료 일시는 시작 일시보다 늦어야 합니다.";
+    }
+    return "";
+  }
+
   function renderPageSettings() {
     const banner = currentHeroBanner();
     if (!banner) return;
@@ -1259,12 +1434,13 @@
     $("#heroBannerEditorLabel").textContent = banner.label;
     $("#heroBannerVisibleInput").checked = banner.visible;
     $("#heroBannerVisibleLabel").textContent = banner.visible ? "ON" : "OFF";
+    renderScheduleFields("hero", banner);
   }
 
   const mainPanelMeta = {
-    mainHeroSettings: { title: "히어로 배너", description: "등록된 히어로 배너의 순서와 노출 상태를 관리합니다." },
+    mainHeroSettings: { title: "히어로 배너", description: "등록된 히어로 배너의 순서·노출 기간·노출 상태를 관리합니다." },
     programMenuSettings: { title: "프로그램 메뉴", description: "프로그램 바로가기 메뉴와 노출 순서를 관리합니다." },
-    promotionSettings: { title: "하단 프로모션", description: "하단 프로모션 유형과 이미지, URL, 노출 상태를 관리합니다." },
+    promotionSettings: { title: "하단 프로모션", description: "등록된 하단 프로모션의 순서·노출 기간·노출 상태를 관리합니다." },
     guestSettings: { title: "비회원 화면", description: "비회원에게 보여줄 콘텐츠 미리보기와 자주 묻는 질문을 관리합니다." }
   };
 
@@ -1391,6 +1567,8 @@
     activeMainPanelId = panelId;
     heroManagerMode = "list";
     heroEditorIsNew = false;
+    promoManagerMode = "list";
+    promoEditorIsNew = false;
     renderMainPanel();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -1444,6 +1622,15 @@
     renderStatus();
   }
 
+  // 목록의 "노출 기간" 칸: 기간(또는 상시)과 현재 노출 상태 칩
+  function schedulePeriodMarkup(item) {
+    const status = scheduleStatus(item);
+    const periodHtml = item.displayType === "period" && schedulePeriodComplete(item)
+      ? `<strong class="is-range"><span>${escapeHtml(scheduleBoundText(item.startDate, item.startTime))}</span><span>~ ${escapeHtml(scheduleBoundText(item.endDate, item.endTime))}</span></strong>`
+      : `<strong>${escapeHtml(scheduleText(item))}</strong>`;
+    return `<div class="hero-admin-period">${periodHtml}<span class="schedule-chip ${status.key}">${status.label}</span></div>`;
+  }
+
   function renderHeroBannerManager() {
     const settings = commonPageSettings();
     const banners = settings.heroBanners;
@@ -1459,6 +1646,7 @@
         <strong class="hero-admin-name" title="${escapeHtml(banner.label)}">${escapeHtml(banner.label)}${banner.targetUrl ? '<small class="hero-link-badge">LINK</small>' : ""}</strong>
         <span class="hero-admin-title" title="${escapeHtml(String(banner.title || "").replace(/\n/g, " "))}">${escapeHtml(String(banner.title || "").replace(/\n/g, " ") || "-")}</span>
         <label class="hero-admin-visible" title="배너 노출"><span class="toggle"><input type="checkbox" data-hero-set-visible="${escapeHtml(banner.id)}" ${banner.visible ? "checked" : ""} /><span class="toggle-track"></span></span><strong>${banner.visible ? "ON" : "OFF"}</strong></label>
+        ${schedulePeriodMarkup(banner)}
         <span class="hero-admin-date">${escapeHtml(String(banner.updatedAt || banner.createdAt || "-").slice(0, 10))}</span>
         <div class="hero-admin-actions"><button class="btn small" data-hero-preview="${escapeHtml(banner.id)}">미리보기</button><button class="btn small" data-hero-edit="${escapeHtml(banner.id)}">수정</button><button class="btn small danger" data-hero-remove="${escapeHtml(banner.id)}" ${banners.length === 1 ? "disabled" : ""}>삭제</button></div>
       </article>`).join("") : '<div class="hero-admin-empty">등록된 히어로 배너가 없습니다.</div>';
@@ -1741,12 +1929,19 @@
 
   function renderCategoryMenus() {}
 
+  function touchCurrentPromotion() {
+    const promo = currentPromotion();
+    if (promo) promo.updatedAt = nowText();
+  }
+
   function renderPromotionLivePreview() {
-    const promo = commonPageSettings().promotion;
+    const promo = currentPromotion();
+    if (!promo) return;
     const preview = $("#promoLivePreview");
     const isImage = promo.bannerType === "image";
-    const preset = promotionPresets.find(item => item.id === promo.design.colorPreset) || promotionPresets.find(item => item.id === "brown");
-    preview.className = `promo-live-preview${isImage ? " image-mode" : ""}${!isImage && preset.light ? " is-light" : ""}`;
+    // 문구는 모든 배경 스타일에서 흰색 계열입니다. 목록에 없는 저장값은 기본 스타일(주황)로 대체해서 그립니다.
+    const { preset } = PromoStyles.resolve(promo.design.colorPreset);
+    preview.className = `promo-live-preview${isImage ? " image-mode" : ""}`;
     preview.style.background = isImage && promo.image.imageUrl
       ? `center / cover no-repeat url("${promo.image.imageUrl.replace(/"/g, "%22")}")`
       : (isImage ? "linear-gradient(135deg,#dfe4ec,#f3f5f8)" : preset.gradient);
@@ -1754,11 +1949,120 @@
     preview.innerHTML = isImage
       ? `${!promo.image.imageUrl ? '<span class="preview-image-empty">통이미지를 등록해주세요</span>' : ""}${ctaLabel ? `<span class="preview-promo-cta">${escapeHtml(ctaLabel)}</span>` : ""}`
       : `<div class="preview-promo-content"><span class="preview-promo-badge">${escapeHtml(promo.design.badge)}</span><h3>${escapeHtml(promo.design.title)}</h3><p>${escapeHtml(promo.design.subtitle)}</p></div>${ctaLabel ? `<span class="preview-promo-cta">${escapeHtml(ctaLabel)}</span>` : ""}`;
-    if (!promo.common.visible) preview.insertAdjacentHTML("beforeend", '<span class="preview-off-state">현재 Front 비노출 상태입니다.</span>');
+    // 배너 미리보기는 운영자가 입력 내용과 디자인을 확인하는 영역이라 실제 Front 노출 정책(노출 여부·노출 기간·저장·적용)과 분리합니다.
+    // 노출 OFF·기간 외·미저장 상태여도 배너를 숨기거나 흐리게 하지 않고, 노출 OFF일 때만 배너 아래에 안내문을 보여 줍니다.
+    $("#promoPreviewNotice").hidden = Boolean(promo.common.visible);
+  }
+
+  // 목록의 배너 썸네일(작게 축소한 디자인형/통이미지형 모습)
+  function promotionThumbMarkup(promo) {
+    if (promo.bannerType === "image") {
+      return promo.image.imageUrl
+        ? `<div class="promo-admin-thumb" style="background-image:url('${escapeHtml(promo.image.imageUrl).replace(/'/g, "%27")}')"></div>`
+        : '<div class="promo-admin-thumb is-empty">이미지 없음</div>';
+    }
+    const { preset } = PromoStyles.resolve(promo.design.colorPreset);
+    return `<div class="promo-admin-thumb" style="background:${preset.gradient}"><span>${escapeHtml(promo.design.title || "")}</span></div>`;
+  }
+
+  function renderPromotionManager() {
+    const promotions = commonPageSettings().promotions;
+    if (promotions.length && !promotions.some(promo => promo.id === activePromotionId)) activePromotionId = promotions[0].id;
+    $("#promoCount").textContent = `${promotions.length}개`;
+    const editorOpen = promoManagerMode === "editor" && Boolean(currentPromotion());
+    $("#promoListView").hidden = editorOpen;
+    $("#promoEditorView").hidden = !editorOpen;
+    $("#promoSetList").innerHTML = promotions.length ? promotions.map((promo, index) => `
+      <article class="promo-admin-row" data-promo-set="${escapeHtml(promo.id)}">
+        <div class="hero-admin-order"><strong>${String(index + 1).padStart(2, "0")}</strong><span><button data-promo-move="up" data-promo-id="${escapeHtml(promo.id)}" ${index === 0 ? "disabled" : ""} title="위로">↑</button><button data-promo-move="down" data-promo-id="${escapeHtml(promo.id)}" ${index === promotions.length - 1 ? "disabled" : ""} title="아래로">↓</button></span></div>
+        ${promotionThumbMarkup(promo)}
+        <div class="promo-admin-info"><strong class="hero-admin-name" title="${escapeHtml(promo.label)}">${escapeHtml(promo.label)}${promo.common.linkUrl ? '<small class="hero-link-badge">LINK</small>' : ""}</strong><span title="${escapeHtml(promo.bannerType === "image" ? "" : promo.design.title)}">${promo.bannerType === "image" ? "통이미지형" : `디자인형 · ${escapeHtml(promo.design.title || "-")}`}</span></div>
+        <label class="hero-admin-visible" title="프로모션 노출"><span class="toggle"><input type="checkbox" data-promo-set-visible="${escapeHtml(promo.id)}" ${promo.common.visible ? "checked" : ""} /><span class="toggle-track"></span></span><strong>${promo.common.visible ? "ON" : "OFF"}</strong></label>
+        ${schedulePeriodMarkup(promo)}
+        <span class="hero-admin-date">${escapeHtml(String(promo.updatedAt || promo.createdAt || "-").slice(0, 10))}</span>
+        <div class="hero-admin-actions"><button class="btn small" data-promo-preview="${escapeHtml(promo.id)}">미리보기</button><button class="btn small" data-promo-edit="${escapeHtml(promo.id)}">수정</button><button class="btn small danger" data-promo-remove="${escapeHtml(promo.id)}">삭제</button></div>
+      </article>`).join("") : '<div class="hero-admin-empty">등록된 하단 프로모션이 없습니다. 프로모션을 등록하면 Front 하단에 노출됩니다.</div>';
+
+    if (editorOpen) {
+      $("#promoEditorTitle").textContent = promoEditorIsNew ? "하단 프로모션 등록" : "하단 프로모션 수정";
+      $("#promoEditorDoneBtn").textContent = promoEditorIsNew ? "등록 완료" : "수정 완료";
+      renderPromotionSettings();
+    }
+
+    $$("[data-promo-edit]").forEach(button => button.addEventListener("click", () => openPromotionEditor(button.dataset.promoEdit, false)));
+    $$("[data-promo-preview]").forEach(button => button.addEventListener("click", () => previewPromotion(button.dataset.promoPreview)));
+    $$("[data-promo-set-visible]").forEach(input => input.addEventListener("change", () => {
+      const promo = promotions.find(item => item.id === input.dataset.promoSetVisible);
+      if (!promo) return;
+      promo.common.visible = input.checked;
+      promo.updatedAt = nowText();
+      setDirty(`하단 프로모션 ‘${promo.label}’ 노출 ${input.checked ? "ON" : "OFF"}`);
+      renderPromotionManager();
+    }));
+    $$("[data-promo-move]").forEach(button => button.addEventListener("click", () => {
+      const fromIndex = promotions.findIndex(item => item.id === button.dataset.promoId);
+      const toIndex = button.dataset.promoMove === "up" ? fromIndex - 1 : fromIndex + 1;
+      if (fromIndex < 0 || toIndex < 0 || toIndex >= promotions.length) return;
+      const [moved] = promotions.splice(fromIndex, 1);
+      promotions.splice(toIndex, 0, moved);
+      setDirty("하단 프로모션 순서 변경");
+      renderPromotionManager();
+    }));
+    $$("[data-promo-remove]").forEach(button => button.addEventListener("click", () => {
+      const index = promotions.findIndex(item => item.id === button.dataset.promoRemove);
+      if (index < 0 || !window.confirm("이 하단 프로모션을 삭제할까요?")) return;
+      const [removed] = promotions.splice(index, 1);
+      activePromotionId = promotions[Math.max(0, index - 1)]?.id || "";
+      setDirty(`하단 프로모션 ‘${removed.label}’ 삭제`);
+      renderPromotionManager();
+    }));
+  }
+
+  function openPromotionEditor(promotionId, isNew) {
+    if (!commonPageSettings().promotions.some(promo => promo.id === promotionId)) return;
+    activePromotionId = promotionId;
+    promoEditorIsNew = Boolean(isNew);
+    promoManagerMode = "editor";
+    renderPromotionManager();
+  }
+
+  function closePromotionEditor() {
+    promoManagerMode = "list";
+    promoEditorIsNew = false;
+    renderPromotionManager();
+  }
+
+  function addPromotion() {
+    const promotions = commonPageSettings().promotions;
+    const timestamp = nowText();
+    const promo = {
+      id: `promotion-${Date.now()}`,
+      label: `새 하단 프로모션 ${promotions.length + 1}`,
+      bannerType: "design",
+      design: { badge: "", title: "", subtitle: "", ctaLabel: "바로가기", colorPreset: PromoStyles.defaultId },
+      image: { imageUrl: "", ctaLabel: "바로가기" },
+      common: { linkUrl: "", openNewWindow: false, visible: false },
+      displayType: "always",
+      startDate: "",
+      startTime: "",
+      endDate: "",
+      endTime: "",
+      createdAt: timestamp,
+      updatedAt: timestamp
+    };
+    promotions.push(promo);
+    activePromotionId = promo.id;
+    setDirty(`하단 프로모션 ‘${promo.label}’ 추가`);
+    openPromotionEditor(promo.id, true);
+    toast("새 하단 프로모션 등록 화면을 열었습니다.", "success");
   }
 
   function renderPromotionSettings() {
-    const promo = commonPageSettings().promotion;
+    const promo = currentPromotion();
+    if (!promo) return;
+    setCopyValue("promoNameInput", promo.label);
+    $("#promoEditorLabel").textContent = promo.label || "이름 없는 프로모션";
+    renderScheduleFields("promo", promo);
     $("#promoTypeDesign").checked = promo.bannerType === "design";
     $("#promoTypeImage").checked = promo.bannerType === "image";
     $("#promoDesignSettings").hidden = promo.bannerType !== "design";
@@ -1773,10 +2077,25 @@
     $("#promoOpenNewWindowLabel").textContent = promo.common.openNewWindow ? "ON" : "OFF";
     $("#promoCommonVisibleInput").checked = promo.common.visible;
     $("#promoCommonVisibleLabel").textContent = promo.common.visible ? "ON" : "OFF";
-    $("#promoColorPresets").innerHTML = promotionPresets.map(preset => `<button class="promo-preset-card${preset.light ? " light" : ""}${preset.id === promo.design.colorPreset ? " selected" : ""}" data-promo-preset="${preset.id}" style="background:${preset.gradient}">${preset.label}</button>`).join("");
+    // 배경 스타일 선택 영역(단일 선택, 4열). 선택값은 통이미지형으로 전환해도 design.colorPreset에 그대로 남습니다.
+    const styleState = PromoStyles.resolve(promo.design.colorPreset);
+    $("#promoColorPresets").innerHTML = promotionPresets.map(preset => {
+      const selected = styleState.known && preset.id === styleState.preset.id;
+      return `<button type="button" class="promo-preset-card${selected ? " selected" : ""}" data-promo-preset="${preset.id}" aria-pressed="${selected}" title="${preset.label} · ${preset.from} → ${preset.to}" style="background:${preset.gradient}">${preset.label}</button>`;
+    }).join("");
+    // 저장값이 현재 목록에 없으면(이전 버전의 브라운·노랑·흰색·검정 등) 저장값은 그대로 두고 안내만 표시합니다.
+    const presetNotice = $("#promoPresetNotice");
+    presetNotice.hidden = styleState.known;
+    if (!styleState.known) {
+      const legacyName = PromoStyles.legacyLabels[styleState.savedId] || styleState.savedId || "미지정";
+      presetNotice.textContent = `저장된 배경 스타일(${legacyName})은 더 이상 제공되지 않아 기본 스타일(${PromoStyles.defaultPreset.label})로 표시됩니다. 아래에서 스타일을 선택하면 저장됩니다.`;
+    }
     $$('[data-promo-preset]').forEach(button => button.addEventListener("click", () => {
-      promo.design.colorPreset = button.dataset.promoPreset;
-      setDirty(`하단 배너 배경 ${promotionPresets.find(item => item.id === promo.design.colorPreset).label} 프리셋 선택`);
+      const selectedPreset = promotionPresets.find(item => item.id === button.dataset.promoPreset);
+      if (!selectedPreset) return;
+      promo.design.colorPreset = selectedPreset.id;
+      touchCurrentPromotion();
+      setDirty(`하단 배너 배경 ${selectedPreset.label} 프리셋 선택`);
       renderPromotionSettings();
     }));
     const imagePreview = $("#promoImageAdminPreview");
@@ -2316,7 +2635,7 @@
     renderSectionLayouts();
     renderCategoryMenus();
     renderProgramShortcuts();
-    renderPromotionSettings();
+    renderPromotionManager();
     renderSectionExposureSettings();
     renderTable();
     renderThemeManager();
@@ -3317,8 +3636,22 @@
     if (!banner) return;
     const previewMonth = clone(currentMonth());
     previewMonth.pageSettings = { ...clone(commonPageSettings()), categories: clone(currentMonth().pageSettings.categories) };
-    previewMonth.pageSettings.heroBanners = [{ ...clone(banner), visible: true }];
+    // 선택한 배너 한 개를 노출 여부·기간과 관계없이 확인합니다.
+    previewMonth.pageSettings.heroBanners = [{ ...clone(banner), visible: true, displayType: "always", startDate: "", startTime: "", endDate: "", endTime: "" }];
     const payload = { monthKey: currentMonthKey, month: previewMonth, selectedSectionId: currentSectionId, focusSelectedSection: false, generatedAt: nowText() };
+    try { localStorage.setItem(PREVIEW_KEY, JSON.stringify(payload)); } catch (error) { console.warn(error); }
+    window.getMembershipPreviewData = () => clone(payload);
+    window.open("membership_admin_preview.html", "_blank", "noopener=false");
+  }
+
+  function previewPromotion(promotionId) {
+    const promo = commonPageSettings().promotions.find(item => item.id === promotionId);
+    if (!promo) return;
+    const previewMonth = clone(currentMonth());
+    previewMonth.pageSettings = { ...clone(commonPageSettings()), categories: clone(currentMonth().pageSettings.categories) };
+    // 선택한 프로모션 한 개를 노출 여부·기간과 관계없이 확인합니다.
+    previewMonth.pageSettings.promotions = [{ ...clone(promo), common: { ...clone(promo.common), visible: true }, displayType: "always", startDate: "", startTime: "", endDate: "", endTime: "" }];
+    const payload = { monthKey: currentMonthKey, month: previewMonth, selectedSectionId: currentSectionId, focusSelectedSection: false, scrollTo: "promotion", generatedAt: nowText() };
     try { localStorage.setItem(PREVIEW_KEY, JSON.stringify(payload)); } catch (error) { console.warn(error); }
     window.getMembershipPreviewData = () => clone(payload);
     window.open("membership_admin_preview.html", "_blank", "noopener=false");
@@ -3336,6 +3669,11 @@
       image: "",
       targetUrl: "",
       visible: false,
+      displayType: "always",
+      startDate: "",
+      startTime: "",
+      endDate: "",
+      endTime: "",
       createdAt: timestamp,
       updatedAt: timestamp
     };
@@ -3496,10 +3834,40 @@
         $("#heroTargetUrlInput").focus();
         return;
       }
+      const scheduleError = validateSchedule(currentHeroBanner(), "hero");
+      if (scheduleError) { toast(scheduleError, "error"); return; }
       touchCurrentHeroBanner();
       const wasNew = heroEditorIsNew;
       closeHeroEditor();
       toast(wasNew ? "히어로 배너를 등록했습니다." : "히어로 배너 수정을 완료했습니다.", "success");
+    });
+    bindScheduleFields("hero", currentHeroBanner, "히어로 배너", { areaKey: "hero", area: "공통 설정 > 히어로 배너" }, () => {
+      renderScheduleFields("hero", currentHeroBanner());
+    });
+
+    // ----- 하단 프로모션 목록·편집기 -----
+    $("#addPromotionBtn").addEventListener("click", addPromotion);
+    $("#promoEditorBackBtn").addEventListener("click", closePromotionEditor);
+    $("#promoEditorDoneBtn").addEventListener("click", () => {
+      const promo = currentPromotion();
+      if (!promo) return;
+      if (!String(promo.label || "").trim()) { toast("프로모션명을 입력해 주세요.", "error"); $("#promoNameInput").focus(); return; }
+      try {
+        promo.common.linkUrl = normalizeLinkUrl($("#promoUrlInput").value, "프로모션 URL");
+      } catch (error) {
+        toast(error.message, "error");
+        $("#promoUrlInput").focus();
+        return;
+      }
+      const scheduleError = validateSchedule(promo, "promo");
+      if (scheduleError) { toast(scheduleError, "error"); return; }
+      promo.updatedAt = nowText();
+      const wasNew = promoEditorIsNew;
+      closePromotionEditor();
+      toast(wasNew ? "하단 프로모션을 등록했습니다." : "하단 프로모션 수정을 완료했습니다.", "success");
+    });
+    bindScheduleFields("promo", currentPromotion, "하단 프로모션", { areaKey: "promotion", area: "공통 설정 > 하단 프로모션" }, () => {
+      renderScheduleFields("promo", currentPromotion());
     });
     $("#addLayoutSectionBtn").addEventListener("click", addLayoutSection);
     $("#openStructureBtn").addEventListener("click", () => setStructureOpen(true));
@@ -3581,12 +3949,18 @@
     bindCopyInput("heroSubtitleInput", currentHeroBanner, "subtitle", "히어로 배너 보조문구 수정", touchCurrentHeroBanner);
     bindCopyInput("heroBadgeInput", currentHeroBanner, "badge", "히어로 배너 배지 수정", touchCurrentHeroBanner);
     bindCopyInput("heroTargetUrlInput", currentHeroBanner, "targetUrl", "히어로 배너 타겟 링크 수정", touchCurrentHeroBanner);
-    bindCopyInput("promoBadgeInput", () => commonPageSettings().promotion.design, "badge", "프로모션 배지 수정", renderPromotionLivePreview);
-    bindCopyInput("promoTitleInput", () => commonPageSettings().promotion.design, "title", "프로모션 메인 문구 수정", renderPromotionLivePreview);
-    bindCopyInput("promoSubtitleInput", () => commonPageSettings().promotion.design, "subtitle", "프로모션 보조문구 수정", renderPromotionLivePreview);
-    bindCopyInput("promoCtaInput", () => commonPageSettings().promotion.design, "ctaLabel", "프로모션 디자인형 CTA 수정", renderPromotionLivePreview);
-    bindCopyInput("promoImageCtaInput", () => commonPageSettings().promotion.image, "ctaLabel", "프로모션 통이미지형 CTA 수정", renderPromotionLivePreview);
-    bindCopyInput("promoUrlInput", () => commonPageSettings().promotion.common, "linkUrl", "프로모션 링크 수정");
+    const promoTarget = key => () => currentPromotion()?.[key] || {};
+    const promoLiveUpdate = () => { touchCurrentPromotion(); renderPromotionLivePreview(); };
+    bindCopyInput("promoNameInput", () => currentPromotion() || {}, "label", "프로모션명 수정", () => {
+      touchCurrentPromotion();
+      $("#promoEditorLabel").textContent = currentPromotion()?.label || "이름 없는 프로모션";
+    });
+    bindCopyInput("promoBadgeInput", promoTarget("design"), "badge", "프로모션 배지 수정", promoLiveUpdate);
+    bindCopyInput("promoTitleInput", promoTarget("design"), "title", "프로모션 메인 문구 수정", promoLiveUpdate);
+    bindCopyInput("promoSubtitleInput", promoTarget("design"), "subtitle", "프로모션 보조문구 수정", promoLiveUpdate);
+    bindCopyInput("promoCtaInput", promoTarget("design"), "ctaLabel", "프로모션 디자인형 CTA 수정", promoLiveUpdate);
+    bindCopyInput("promoImageCtaInput", promoTarget("image"), "ctaLabel", "프로모션 통이미지형 CTA 수정", promoLiveUpdate);
+    bindCopyInput("promoUrlInput", promoTarget("common"), "linkUrl", "프로모션 링크 수정", touchCurrentPromotion);
     bindCopyInput("sectionDisplayTitleInput", currentSection, "displayTitle", "섹션 Front 타이틀 수정");
     bindCopyInput("sectionSubtitleInput", currentSection, "subtitle", "섹션 보조문구 수정");
     $$("[data-section-badge]").forEach(button => button.addEventListener("click", () => toggleSectionBadge(button.dataset.sectionBadge)));
@@ -3595,23 +3969,35 @@
     bindCopyInput("featuredCtaInput", currentSection, "featuredCta", "대표 카드 CTA 수정");
 
     $$('input[name="promoType"]').forEach(input => input.addEventListener("change", () => {
-      commonPageSettings().promotion.bannerType = input.value;
+      const promo = currentPromotion();
+      if (!promo) return;
+      promo.bannerType = input.value;
+      touchCurrentPromotion();
       setDirty(`하단 프로모션 배너 유형 ${input.value === "design" ? "디자인형" : "통이미지형"} 선택`);
       renderPromotionSettings();
     }));
     $("#promoOpenNewWindowInput").addEventListener("change", event => {
-      commonPageSettings().promotion.common.openNewWindow = event.target.checked;
+      const promo = currentPromotion();
+      if (!promo) return;
+      promo.common.openNewWindow = event.target.checked;
+      touchCurrentPromotion();
       setDirty(`하단 프로모션 새창 열기 ${event.target.checked ? "ON" : "OFF"}`);
       renderPromotionSettings();
     });
     $("#promoCommonVisibleInput").addEventListener("change", event => {
-      commonPageSettings().promotion.common.visible = event.target.checked;
+      const promo = currentPromotion();
+      if (!promo) return;
+      promo.common.visible = event.target.checked;
+      touchCurrentPromotion();
       setDirty(`하단 프로모션 배너 노출 ${event.target.checked ? "ON" : "OFF"}`);
       renderPromotionSettings();
     });
     $("#promoImageChangeBtn").addEventListener("click", () => $("#promoImageFileInput").click());
     $("#promoImageDeleteBtn").addEventListener("click", () => {
-      commonPageSettings().promotion.image.imageUrl = "";
+      const promo = currentPromotion();
+      if (!promo) return;
+      promo.image.imageUrl = "";
+      touchCurrentPromotion();
       setDirty("하단 프로모션 통이미지 삭제");
       renderPromotionSettings();
     });
@@ -3621,7 +4007,10 @@
       if (!file) return;
       if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast("JPG, PNG, WebP 이미지만 등록할 수 있습니다.", "error"); return; }
       try {
-        commonPageSettings().promotion.image.imageUrl = await fileToDataUrl(file);
+        const promo = currentPromotion();
+        if (!promo) return;
+        promo.image.imageUrl = await fileToDataUrl(file);
+        touchCurrentPromotion();
         setDirty("하단 프로모션 통이미지 등록");
         renderPromotionSettings();
         toast("통이미지 배너를 등록했습니다.", "success");

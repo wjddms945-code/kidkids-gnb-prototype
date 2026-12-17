@@ -181,8 +181,8 @@
               <div><h2>히어로 배너 관리</h2></div>
               <button id="addHeroBannerBtn" class="btn primary small">+ 배너 등록</button>
             </div>
-            <div class="hero-list-head"><strong>등록된 배너</strong><span id="heroBannerCount">1개</span><em>노출 배너는 등록 순서대로 5초 간격 순환됩니다.</em></div>
-            <div class="hero-admin-list-head"><span>순서</span><span>배너 이미지</span><span>배너명</span><span>메인 타이틀</span><span>노출 상태</span><span>등록/수정일</span><span>관리</span></div>
+            <div class="hero-list-head"><strong>등록된 배너</strong><span id="heroBannerCount">1개</span><em>노출 중인 배너(노출 ON · 노출 기간 내)가 등록 순서대로 5초 간격 순환됩니다.</em></div>
+            <div class="hero-admin-list-head"><span>순서</span><span>배너 이미지</span><span>배너명</span><span>메인 타이틀</span><span>노출 상태</span><span>노출 기간</span><span>등록/수정일</span><span>관리</span></div>
             <div id="heroBannerSetList" class="hero-banner-set-list"></div>
           </div>
           <div id="heroBannerEditorView" hidden>
@@ -226,6 +226,14 @@
                 </div>
               </div>
             </div>
+            <div id="heroSchedule" class="schedule-field">
+              <div class="schedule-field-head"><strong>노출 기간</strong><span>상시 노출하거나 시작·종료 일시(한국 시간, 분 단위)를 지정합니다. 종료 시각의 해당 분까지 노출됩니다. (종료 23:59 = 종료일 하루 종일)</span></div>
+              <div class="schedule-field-body">
+                <div class="schedule-type" role="radiogroup" aria-label="히어로 배너 노출 기간 유형"><label><input id="heroScheduleAlways" type="radio" name="heroScheduleType" value="always" /><span>상시</span></label><label><input id="heroSchedulePeriod" type="radio" name="heroScheduleType" value="period" /><span>기간 지정</span></label></div>
+                <div class="schedule-dates"><div class="schedule-datetime"><span>시작 일시</span><div><input id="heroStartDate" class="input" type="date" aria-label="시작일" /><input id="heroStartTime" class="input" type="time" step="60" aria-label="시작 시각" /></div></div><em>~</em><div class="schedule-datetime"><span>종료 일시</span><div><input id="heroEndDate" class="input" type="date" aria-label="종료일" /><input id="heroEndTime" class="input" type="time" step="60" aria-label="종료 시각" /></div></div></div>
+                <p id="heroScheduleStatus" class="schedule-status schedule-chip live"></p>
+              </div>
+            </div>
             </div>
           </div>
         </section>
@@ -239,8 +247,30 @@
         </section>
 
         <section id="promotionSettings" class="content-card management-card main-management-panel" data-main-panel="promotionSettings" hidden>
-          <div class="settings-card-head">
-            <div><h2>하단 프로모션 배너 관리</h2></div>
+          <div id="promoListView">
+            <div class="settings-card-head">
+              <div><h2>하단 프로모션 관리</h2></div>
+              <button id="addPromotionBtn" class="btn primary small" type="button">+ 프로모션 등록</button>
+            </div>
+            <div class="hero-list-head"><strong>등록된 프로모션</strong><span id="promoCount">1개</span><em>노출 중인 프로모션(노출 ON · 노출 기간 내)이 등록 순서대로 5초 간격 순환됩니다.</em></div>
+            <div class="promo-admin-list-head"><span>순서</span><span>배너</span><span>프로모션명</span><span>노출 상태</span><span>노출 기간</span><span>등록/수정일</span><span>관리</span></div>
+            <div id="promoSetList" class="hero-banner-set-list"></div>
+          </div>
+          <div id="promoEditorView" hidden>
+          <div class="settings-card-head hero-editor-page-head">
+            <div><h2 id="promoEditorTitle">하단 프로모션 수정</h2><span id="promoEditorLabel" class="promo-editor-label"></span></div>
+            <div class="settings-head-actions"><button id="promoEditorBackBtn" class="btn" type="button">목록으로</button><button id="promoEditorDoneBtn" class="btn primary" type="button">수정 완료</button></div>
+          </div>
+          <div class="promo-basic-area">
+            <div class="copy-field"><div class="copy-label-row"><label for="promoNameInput">프로모션명 <em class="optional-field-mark">관리용</em></label></div><input id="promoNameInput" class="copy-input" data-copy-limit="30" /><div class="copy-feedback"><span class="copy-warning">권장 글자수를 초과했습니다.</span><span class="copy-count" data-count-for="promoNameInput">0 / 30</span></div></div>
+            <div id="promoSchedule" class="schedule-field">
+              <div class="schedule-field-head"><strong>노출 기간</strong><span>상시 노출하거나 시작·종료 일시(한국 시간, 분 단위)를 지정합니다. 종료 시각의 해당 분까지 노출됩니다. (종료 23:59 = 종료일 하루 종일)</span></div>
+              <div class="schedule-field-body">
+                <div class="schedule-type" role="radiogroup" aria-label="하단 프로모션 노출 기간 유형"><label><input id="promoScheduleAlways" type="radio" name="promoScheduleType" value="always" /><span>상시</span></label><label><input id="promoSchedulePeriod" type="radio" name="promoScheduleType" value="period" /><span>기간 지정</span></label></div>
+                <div class="schedule-dates"><div class="schedule-datetime"><span>시작 일시</span><div><input id="promoStartDate" class="input" type="date" aria-label="시작일" /><input id="promoStartTime" class="input" type="time" step="60" aria-label="시작 시각" /></div></div><em>~</em><div class="schedule-datetime"><span>종료 일시</span><div><input id="promoEndDate" class="input" type="date" aria-label="종료일" /><input id="promoEndTime" class="input" type="time" step="60" aria-label="종료 시각" /></div></div></div>
+                <p id="promoScheduleStatus" class="schedule-status schedule-chip live"></p>
+              </div>
+            </div>
           </div>
           <div class="promo-type-area">
             <strong>배너 유형</strong>
@@ -256,7 +286,7 @@
                   <div class="copy-field wide"><div class="copy-label-row"><label for="promoSubtitleInput">보조문구</label></div><input id="promoSubtitleInput" class="copy-input" data-copy-limit="60" /><div class="copy-feedback"><span class="copy-warning">권장 글자수를 초과했습니다.</span><span class="copy-count" data-count-for="promoSubtitleInput">0 / 60</span></div></div>
                   <div class="copy-field"><div class="copy-label-row"><label for="promoCtaInput">CTA 버튼명</label></div><input id="promoCtaInput" class="copy-input" data-copy-limit="15" /><div class="copy-feedback"><span class="copy-warning">권장 글자수를 초과했습니다.</span><span class="copy-count" data-count-for="promoCtaInput">0 / 15</span></div></div>
                 </div>
-                <div class="promo-preset-area"><div class="promo-panel-title"><strong>배경 스타일</strong></div><div id="promoColorPresets" class="promo-color-presets"></div></div>
+                <div class="promo-preset-area"><div class="promo-panel-title"><strong>배경 스타일</strong></div><p id="promoPresetNotice" class="promo-preset-notice" role="status" hidden></p><div id="promoColorPresets" class="promo-color-presets" role="group" aria-label="배경 스타일"></div></div>
               </section>
               <section id="promoImageSettings" class="promo-type-panel" hidden>
                 <div class="promo-panel-title"><strong>통이미지형 설정</strong></div>
@@ -265,7 +295,8 @@
               </section>
               <section class="promo-common-settings"><div class="promo-panel-title"><strong>URL 입력</strong></div><div class="promo-common-grid"><div class="copy-field"><div class="copy-label-row"><label for="promoUrlInput">URL</label></div><input id="promoUrlInput" class="copy-input" placeholder="https:// 또는 /event/..." /></div><label class="visibility-control"><span>새창 열기</span><span class="toggle"><input id="promoOpenNewWindowInput" type="checkbox" /><span class="toggle-track"></span></span><strong id="promoOpenNewWindowLabel">OFF</strong></label><label class="visibility-control"><span>노출 여부</span><span class="toggle"><input id="promoCommonVisibleInput" type="checkbox" /><span class="toggle-track"></span></span><strong id="promoCommonVisibleLabel">ON</strong></label></div></section>
             </div>
-            <aside class="promo-live-preview-wrap"><div class="promo-panel-title"><strong>배너 미리보기</strong></div><div id="promoLivePreview" class="promo-live-preview"></div></aside>
+            <aside class="promo-live-preview-wrap"><div class="promo-panel-title"><strong>배너 미리보기</strong></div><div id="promoLivePreview" class="promo-live-preview"></div><p id="promoPreviewNotice" class="promo-preview-notice" role="status" hidden>비노출로 설정되어 있습니다. 적용 후 실제 서비스에는 노출되지 않습니다.</p></aside>
+          </div>
           </div>
         </section>
         <section id="guestSettings" class="content-card management-card main-management-panel" data-main-panel="guestSettings" hidden>
@@ -885,6 +916,7 @@
 
   <script src="membership-clip-service.js"></script>
   <script src="membership-guest-settings.js"></script>
+  <script src="membership-promo-styles.js"></script>
   <script src="membership-admin.js"></script>
   <script src="membership-admin-stats-engine.js"></script>
   <script src="membership-admin-stats-sample.js"></script>

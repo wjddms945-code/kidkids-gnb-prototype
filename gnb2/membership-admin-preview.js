@@ -41,10 +41,22 @@
     event.preventDefault();
     previewNotice(!href || href === "#" ? "미리보기에서는 이동하지 않는 영역입니다." : `미리보기에서는 링크로 이동하지 않습니다. (이동 URL: ${href})`);
   });
-  const formatMonth = key => { const [year, month] = key.split("-"); return `${year}년 ${Number(month)}월`; };
-  const promotionGradients = {
-    red:"linear-gradient(120deg,#5d1016,#b82d36 58%,#e1644f)", pink:"linear-gradient(120deg,#701744,#c12e72 58%,#ee7199)", orange:"linear-gradient(120deg,#7b2d0d,#d2641c 58%,#f39a3c)", yellow:"linear-gradient(120deg,#9d6a05,#e4ad20 55%,#ffd86a)", green:"linear-gradient(120deg,#123d2d,#257c57 58%,#63b67d)", blue:"linear-gradient(120deg,#12386a,#2769b4 58%,#64a5e8)", navy:"linear-gradient(120deg,#111b37,#23345f 58%,#465c8c)", purple:"linear-gradient(120deg,#32164f,#6b3490 58%,#a36ac5)", brown:"linear-gradient(120deg,#4d2c1b,#9a5b28 58%,#c57c3d)", black:"linear-gradient(120deg,#080a0f,#202631 58%,#3b4350)", white:"linear-gradient(120deg,#ffffff,#f0f2f6 58%,#dfe4ec)"
+  // 노출 기간 규칙(관리자와 동일): 노출 ON이고, 상시이거나 현재 시각(한국 시간, 분 단위)이 시작 일시~종료 일시(포함) 안일 때만 노출
+  // 시각이 없는 이전 데이터는 시작 00:00 / 종료 23:59로 봅니다.
+  const nowParts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date()).reduce((acc, part) => { acc[part.type] = part.value; return acc; }, {});
+  const nowKey = `${nowParts.year}-${nowParts.month}-${nowParts.day} ${nowParts.hour}:${nowParts.minute}`;
+  const isLiveNow = (visible, item) => {
+    if (visible === false) return false;
+    if (item?.displayType !== "period") return true;
+    if (!item.startDate || !item.endDate) return false;
+    const startAt = `${item.startDate} ${item.startTime || "00:00"}`;
+    const endAt = `${item.endDate} ${item.endTime || "23:59"}`;
+    return startAt < endAt && startAt <= nowKey && nowKey <= endAt;
   };
+  const formatMonth = key => { const [year, month] = key.split("-"); return `${year}년 ${Number(month)}월`; };
+  // 배경 스타일 11종은 membership-promo-styles.js(관리자와 공통)에서 가져옵니다.
+  const PromoStyles = window.MembershipPromoStyles;
   const pageSettings = payload.month.pageSettings || {};
   const visibleSections = payload.month.sections.filter(section => section.visible !== false);
 
@@ -60,7 +72,7 @@
     badge: pageSettings.heroBadge,
     image: legacyImage,
     visible: true
-  }]).filter(banner => banner.visible !== false);
+  }]).filter(banner => isLiveNow(banner.visible, banner));
   let activeHeroIndex = 0;
   let heroTimer = null;
 
@@ -212,25 +224,53 @@
   scheduleSelectedSectionFocus();
   window.addEventListener("load", focusSelectedSection, { once: true });
 
-  const rawPromo = pageSettings.promotion || {};
-  const promo = rawPromo.design || rawPromo.common ? rawPromo : {
+  const normalizePromo = rawPromo => rawPromo.design || rawPromo.common ? rawPromo : {
     bannerType:"design",
-    design:{ badge:rawPromo.badge || "기획전", title:rawPromo.title || "이번 달 기획전", subtitle:rawPromo.subtitle || "", ctaLabel:rawPromo.ctaLabel || "바로가기", colorPreset:"brown" },
+    design:{ badge:rawPromo.badge || "기획전", title:rawPromo.title || "이번 달 기획전", subtitle:rawPromo.subtitle || "", ctaLabel:rawPromo.ctaLabel || "바로가기", colorPreset:PromoStyles.defaultId },
     image:{ imageUrl:"", ctaLabel:"바로가기" },
     common:{ linkUrl:rawPromo.url || "#", openNewWindow:false, visible:rawPromo.visible !== false }
   };
+  // 이전 형식(단일 promotion)도 읽을 수 있게 둡니다. promotions가 빈 배열이면 하단 프로모션을 노출하지 않습니다.
+  const promotionList = (Array.isArray(pageSettings.promotions) ? pageSettings.promotions : [pageSettings.promotion || {}])
+    .map(raw => ({ ...raw, ...normalizePromo(raw) }))
+    .filter(promo => isLiveNow(promo.common.visible, promo));
   const promotion = document.querySelector("#previewPromotion");
-  promotion.hidden = promo.common.visible === false;
-  if (!promotion.hidden) {
+  let activePromotionIndex = 0;
+  let promotionTimer = null;
+
+  function renderPromotion(index) {
+    if (!promotionList.length) return;
+    activePromotionIndex = (index + promotionList.length) % promotionList.length;
+    const promo = promotionList[activePromotionIndex];
     const isImage = promo.bannerType === "image";
     const target = promo.common.openNewWindow ? ' target="_blank" rel="noopener"' : "";
     const ctaLabel = isImage ? promo.image.ctaLabel : promo.design.ctaLabel;
-    promotion.className = `promotion-banner${isImage ? " image-mode" : ""}${!isImage && ["yellow","white"].includes(promo.design.colorPreset) ? " is-light" : ""}`;
+    promotion.className = `promotion-banner${isImage ? " image-mode" : ""}`;
     promotion.style.background = isImage && promo.image.imageUrl
       ? `center / cover no-repeat url("${promo.image.imageUrl.replace(/"/g, "%22")}")`
-      : (isImage ? "linear-gradient(135deg,#dfe4ec,#f3f5f8)" : (promotionGradients[promo.design.colorPreset] || promotionGradients.brown));
-    promotion.innerHTML = isImage
+      : (isImage ? "linear-gradient(135deg,#dfe4ec,#f3f5f8)" : PromoStyles.resolve(promo.design.colorPreset).preset.gradient);
+    const dots = promotionList.length > 1
+      ? `<div class="promo-dots" aria-label="하단 프로모션 선택">${promotionList.map((_, dotIndex) => `<button type="button" data-promo-dot="${dotIndex}" class="${dotIndex === activePromotionIndex ? "active" : ""}" aria-label="${dotIndex + 1}번 프로모션"></button>`).join("")}</div>`
+      : "";
+    promotion.innerHTML = (isImage
       ? `${!promo.image.imageUrl ? '<span class="promo-image-empty">등록된 통이미지가 없습니다.</span>' : ""}${ctaLabel ? `<a href="${escapeHtml(promo.common.linkUrl || "#")}"${target}>${escapeHtml(ctaLabel)} →</a>` : ""}`
-      : `<span class="promo-badge">${escapeHtml(promo.design.badge)}</span><h2>${escapeHtml(promo.design.title)}</h2><p>${escapeHtml(promo.design.subtitle)}</p>${ctaLabel ? `<a href="${escapeHtml(promo.common.linkUrl || "#")}"${target}>${escapeHtml(ctaLabel)} →</a>` : ""}`;
+      : `<span class="promo-badge">${escapeHtml(promo.design.badge)}</span><h2>${escapeHtml(promo.design.title)}</h2><p>${escapeHtml(promo.design.subtitle)}</p>${ctaLabel ? `<a href="${escapeHtml(promo.common.linkUrl || "#")}"${target}>${escapeHtml(ctaLabel)} →</a>` : ""}`) + dots;
+    promotion.querySelectorAll("[data-promo-dot]").forEach(dot => dot.addEventListener("click", () => {
+      renderPromotion(Number(dot.dataset.promoDot));
+      restartPromotionTimer();
+    }));
+  }
+
+  function restartPromotionTimer() {
+    if (promotionTimer) clearInterval(promotionTimer);
+    if (promotionList.length > 1) promotionTimer = setInterval(() => renderPromotion(activePromotionIndex + 1), 5000);
+  }
+
+  promotion.hidden = !promotionList.length;
+  if (promotionList.length) {
+    renderPromotion(0);
+    restartPromotionTimer();
+    // 관리자에서 프로모션 미리보기로 열면 하단 프로모션 위치로 이동합니다.
+    if (payload.scrollTo === "promotion") window.addEventListener("load", () => promotion.scrollIntoView({ behavior: "auto", block: "center" }), { once: true });
   }
 })();
