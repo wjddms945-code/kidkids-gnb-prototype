@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>멤버십전용관 편성 미리보기</title>
   <link rel="stylesheet" href="membership-admin-preview.css" />
+  <link rel="stylesheet" href="membership-promo-card.css" />
 </head>
 <body>
   <div class="preview-bar">
@@ -41,12 +42,22 @@
     </section>
 
     <div id="previewSections" class="preview-sections"></div>
-    <section id="previewPromotion" class="promotion-banner" hidden></section>
+    <section id="previewPromotion" class="promo-section" aria-label="쇼핑몰 추천 기획전" hidden>
+      <div class="section-head">
+        <div><h2>쇼핑몰 추천 기획전</h2></div>
+        <div id="previewPromoNav" class="promo-nav" hidden>
+          <button type="button" id="previewPromoPrev" aria-label="이전 기획전">‹</button>
+          <button type="button" id="previewPromoNext" aria-label="다음 기획전">›</button>
+        </div>
+      </div>
+      <div id="previewPromoTrack" class="promo-track"></div>
+    </section>
   </main>
 
   <footer><strong>KIDKIDS MEMBERSHIP</strong><span>관리자 편성 미리보기 · 실제 운영 데이터와 다를 수 있습니다.</span></footer>
 
   <script src="membership-promo-styles.js"></script>
+  <script src="membership-adcenter.js"></script>
   <script src="membership-admin-preview.js"></script>
 </body>
 </html>

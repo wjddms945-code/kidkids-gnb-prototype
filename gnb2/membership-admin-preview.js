@@ -230,47 +230,48 @@
     image:{ imageUrl:"", ctaLabel:"바로가기" },
     common:{ linkUrl:rawPromo.url || "#", openNewWindow:false, visible:rawPromo.visible !== false }
   };
+
+  /*
+   * 쇼핑몰 추천 기획전 (구 하단 프로모션) — 카드형 슬라이드
+   * - 노출 조건을 모두 만족하는 배너만 관리자 설정 순서대로 노출합니다: 노출 ON · (광고센터 연동 배너) 원본 운영 중 · 노출 기간 안
+   * - 노출 대상이 없으면 영역 전체를 노출하지 않습니다.
+   * - PC 3.5개 / 모바일 1.5개 카드, 가로 스크롤(스냅). 카드 전체가 연결 URL 링크입니다. (미리보기에서는 위의 링크 가드가 내부 경로 이동을 막습니다.)
+   * - 연동 배너의 제목·내용·이미지·URL·노출 기간은 광고센터 원본 최신값 + 개별 수정값으로 해석합니다(membership-adcenter.js).
+   * - payload.forcePromotion: 관리자 목록의 개별 [미리보기]로 열면 노출 조건과 관계없이 그 배너를 보여 줍니다.
+   */
+  const AdCenter = window.MembershipAdCenter;
   // 이전 형식(단일 promotion)도 읽을 수 있게 둡니다. promotions가 빈 배열이면 하단 프로모션을 노출하지 않습니다.
-  const promotionList = (Array.isArray(pageSettings.promotions) ? pageSettings.promotions : [pageSettings.promotion || {}])
+  const promotionViews = (Array.isArray(pageSettings.promotions) ? pageSettings.promotions : [pageSettings.promotion || {}])
     .map(raw => ({ ...raw, ...normalizePromo(raw) }))
-    .filter(promo => isLiveNow(promo.common.visible, promo));
+    .filter(promo => payload.forcePromotion || AdCenter.exposureOf(promo, nowKey).live)
+    .map(promo => AdCenter.resolveBanner(promo, nowKey));
   const promotion = document.querySelector("#previewPromotion");
-  let activePromotionIndex = 0;
-  let promotionTimer = null;
-
-  function renderPromotion(index) {
-    if (!promotionList.length) return;
-    activePromotionIndex = (index + promotionList.length) % promotionList.length;
-    const promo = promotionList[activePromotionIndex];
-    const isImage = promo.bannerType === "image";
-    const target = promo.common.openNewWindow ? ' target="_blank" rel="noopener"' : "";
-    const ctaLabel = isImage ? promo.image.ctaLabel : promo.design.ctaLabel;
-    promotion.className = `promotion-banner${isImage ? " image-mode" : ""}`;
-    promotion.style.background = isImage && promo.image.imageUrl
-      ? `center / cover no-repeat url("${promo.image.imageUrl.replace(/"/g, "%22")}")`
-      : (isImage ? "linear-gradient(135deg,#dfe4ec,#f3f5f8)" : PromoStyles.resolve(promo.design.colorPreset).preset.gradient);
-    const dots = promotionList.length > 1
-      ? `<div class="promo-dots" aria-label="하단 프로모션 선택">${promotionList.map((_, dotIndex) => `<button type="button" data-promo-dot="${dotIndex}" class="${dotIndex === activePromotionIndex ? "active" : ""}" aria-label="${dotIndex + 1}번 프로모션"></button>`).join("")}</div>`
-      : "";
-    promotion.innerHTML = (isImage
-      ? `${!promo.image.imageUrl ? '<span class="promo-image-empty">등록된 통이미지가 없습니다.</span>' : ""}${ctaLabel ? `<a href="${escapeHtml(promo.common.linkUrl || "#")}"${target}>${escapeHtml(ctaLabel)} →</a>` : ""}`
-      : `<span class="promo-badge">${escapeHtml(promo.design.badge)}</span><h2>${escapeHtml(promo.design.title)}</h2><p>${escapeHtml(promo.design.subtitle)}</p>${ctaLabel ? `<a href="${escapeHtml(promo.common.linkUrl || "#")}"${target}>${escapeHtml(ctaLabel)} →</a>` : ""}`) + dots;
-    promotion.querySelectorAll("[data-promo-dot]").forEach(dot => dot.addEventListener("click", () => {
-      renderPromotion(Number(dot.dataset.promoDot));
-      restartPromotionTimer();
-    }));
-  }
-
-  function restartPromotionTimer() {
-    if (promotionTimer) clearInterval(promotionTimer);
-    if (promotionList.length > 1) promotionTimer = setInterval(() => renderPromotion(activePromotionIndex + 1), 5000);
-  }
-
-  promotion.hidden = !promotionList.length;
-  if (promotionList.length) {
-    renderPromotion(0);
-    restartPromotionTimer();
-    // 관리자에서 프로모션 미리보기로 열면 하단 프로모션 위치로 이동합니다.
+  promotion.hidden = !promotionViews.length;
+  if (promotionViews.length) {
+    const track = document.querySelector("#previewPromoTrack");
+    track.innerHTML = promotionViews.map(view => AdCenter.cardMarkup(view, { tag: "a" })).join("");
+    // PC: 이전/다음 버튼(가로로 넘길 카드가 있을 때만 표시). 모바일은 터치 스와이프로 넘깁니다.
+    const nav = document.querySelector("#previewPromoNav");
+    const prevButton = document.querySelector("#previewPromoPrev");
+    const nextButton = document.querySelector("#previewPromoNext");
+    const slideStep = () => {
+      const card = track.querySelector(".promo-card");
+      const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+      return card ? card.getBoundingClientRect().width + gap : track.clientWidth;
+    };
+    const syncNav = () => {
+      const maxScroll = track.scrollWidth - track.clientWidth;
+      nav.hidden = maxScroll <= 4;
+      prevButton.disabled = track.scrollLeft <= 2;
+      nextButton.disabled = track.scrollLeft >= maxScroll - 2;
+    };
+    prevButton.addEventListener("click", () => track.scrollBy({ left: -slideStep(), behavior: "smooth" }));
+    nextButton.addEventListener("click", () => track.scrollBy({ left: slideStep(), behavior: "smooth" }));
+    track.addEventListener("scroll", syncNav, { passive: true });
+    window.addEventListener("resize", syncNav);
+    window.addEventListener("load", syncNav, { once: true });
+    syncNav();
+    // 관리자에서 프로모션 미리보기로 열면 쇼핑몰 추천 기획전 위치로 이동합니다.
     if (payload.scrollTo === "promotion") window.addEventListener("load", () => promotion.scrollIntoView({ behavior: "auto", block: "center" }), { once: true });
   }
 })();

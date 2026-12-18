@@ -1,0 +1,22 @@
+/*
+ * 쇼핑몰 추천 기획전 카드형 배너 (관리자 카드 미리보기 + 미리보기 Front 공통)
+ * 구성: 썸네일(기획전 이미지 비율 5:3) · 제목 · 보조문구. 카드 전체가 클릭 영역입니다.
+ * 마크업은 membership-adcenter.js 의 cardMarkup()이 만듭니다.
+ */
+.promo-card { display:block; min-width:0; color:#161a25; text-decoration:none; font-size:14px; letter-spacing:-.02em; }
+.promo-card-thumb { position:relative; aspect-ratio:5 / 3; overflow:hidden; border-radius:12px; background:#e9edf4; transition:box-shadow .18s ease, transform .18s ease; }
+.promo-card-thumb img { display:block; width:100%; height:100%; object-fit:cover; }
+a.promo-card:hover .promo-card-thumb { box-shadow:0 10px 24px rgba(22,26,37,.16); transform:translateY(-2px); }
+a.promo-card:focus-visible { outline:2px solid #2d63e6; outline-offset:4px; border-radius:12px; }
+.promo-card-empty { position:absolute; inset:0; display:grid; place-items:center; color:#697386; font-size:.86em; font-weight:700; }
+/* 디자인형(직접 등록): 배경 스타일 그라디언트 위에 배지와 CTA 문구를 올립니다. 글자색은 모든 스타일에서 흰색 계열입니다. */
+.promo-card-thumb.is-gradient { color:#fff; }
+.promo-card-thumb.is-gradient::after { content:""; position:absolute; right:-14%; top:-30%; width:62%; aspect-ratio:1; border-radius:50%; background:rgba(255,255,255,.1); pointer-events:none; }
+.promo-card-badge { position:absolute; z-index:1; left:6%; top:8%; max-width:88%; padding:.32em .78em; overflow:hidden; border-radius:999px; color:#4c2d16; background:#ffd59b; font-size:.78em; font-weight:900; text-overflow:ellipsis; white-space:nowrap; }
+.promo-card-cta { position:absolute; z-index:1; left:6%; bottom:8%; max-width:88%; overflow:hidden; color:#fff; font-size:.9em; font-weight:800; text-overflow:ellipsis; white-space:nowrap; }
+/* 통이미지형(직접 등록): 이미지 위에 CTA 버튼명을 올립니다. 이미지 밝기와 관계없이 읽히도록 어두운 반투명 배경을 둡니다. 광고센터 연동 배너에는 CTA가 없습니다. */
+.promo-card-cta.is-on-image { padding:.4em .95em; border-radius:999px; background:rgba(22,26,37,.72); font-size:.82em; }
+.promo-card-body { padding:12px 2px 0; }
+.promo-card-title { display:block; overflow:hidden; font-size:1.08em; font-weight:800; line-height:1.35; letter-spacing:-.03em; text-overflow:ellipsis; white-space:nowrap; }
+.promo-card-sub { display:-webkit-box; margin:5px 0 0; overflow:hidden; color:#6b7280; font-size:.9em; line-height:1.5; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.promo-card-placeholder { color:#9aa3b2; font-weight:600; }

@@ -141,21 +141,10 @@ button { cursor:pointer; }
 .content-meta { display:flex; align-items:center; gap:7px; color:var(--sub); font-size:9.5px; }
 .content-meta span + span::before { content:"·"; margin-right:7px; }
 .empty-preview { grid-column:1/-1; padding:80px 20px; border:1px dashed #cfd2d8; border-radius:12px; color:var(--sub); text-align:center; font-size:12px; }
-.promotion-banner { position:relative; max-width:1264px; min-height:250px; margin:0 auto 100px; padding:48px; overflow:hidden; border-radius:6px; color:#fff; background:linear-gradient(90deg, #7A3009 0%, #A74706 100%); }
-.promotion-banner[hidden] { display:none; }
-.promotion-banner::after { content:""; position:absolute; width:330px; height:330px; right:-80px; top:-90px; border-radius:50%; background:rgba(255,255,255,.1); }
-.promotion-banner.image-mode::after { display:none; }
-.promotion-banner > * { position:relative; z-index:1; }
-.promotion-banner .promo-badge { display:inline-flex; padding:5px 9px; border-radius:999px; color:#4c2d16; background:#ffd59b; font-size:8px; font-weight:900; }
-.promotion-banner h2 { margin:17px 0 9px; font-size:31px; letter-spacing:-.045em; }
-.promotion-banner p { margin:0 0 24px; color:rgba(255,255,255,.72); font-size:11px; }
-.promotion-banner a { display:inline-flex; align-items:center; height:38px; padding:0 14px; border-radius:999px; color:#442915; background:#fff; text-decoration:none; font-size:9.5px; font-weight:850; }
-.promotion-banner.image-mode a { position:absolute; right:32px; bottom:32px; color:#fff; background:#f02f73; }
-.promo-image-empty { position:absolute; inset:0; display:grid; place-items:center; color:#697386; font-size:12px; font-weight:750; }
 footer { padding:28px; color:rgba(255,255,255,.55); background:var(--night); display:flex; justify-content:center; gap:20px; font-size:9px; }
 footer strong { color:#fff; }
 @media (max-width:1100px) { .hero-full-image{width:72%;opacity:.38}.hero-stat{display:none}.hero-inner{padding-left:36px;padding-right:36px} }
-@media (max-width:900px) { .site-header nav{display:none}.content-grid,.layout-monthly-pick .content-grid{grid-template-columns:repeat(2,1fr)}.monthly-intro-card{grid-column:1/-1}.preview-bar p{display:none}.hero-inner h1{max-width:430px;font-size:36px}.promotion-banner{margin-left:20px;margin-right:20px} }
+@media (max-width:900px) { .site-header nav{display:none}.content-grid,.layout-monthly-pick .content-grid{grid-template-columns:repeat(2,1fr)}.monthly-intro-card{grid-column:1/-1}.preview-bar p{display:none}.hero-inner h1{max-width:430px;font-size:36px} }
 @media (max-width:520px) { .content-grid,.layout-monthly-pick .content-grid{grid-template-columns:1fr}.preview-bar-inner,.site-header-inner,.hero-inner,.section-nav,.content-section{padding-left:18px;padding-right:18px}.preview-bar div span{display:none}.hero-inner h1{font-size:32px}.content-section{padding-top:48px}.section-controls{display:none} }
 
 
@@ -165,6 +154,21 @@ footer strong { color:#fff; }
 .preview-notice[hidden] { display:none; }
 
 /* 하단 프로모션 여러 개일 때 순환 표시 */
-.promo-dots { position:absolute; left:50%; bottom:14px; z-index:3; display:flex; gap:7px; transform:translateX(-50%); }
-.promo-dots button { width:8px; height:8px; padding:0; border:0; border-radius:50%; background:rgba(255,255,255,.45); cursor:pointer; }
-.promo-dots button.active { width:22px; border-radius:6px; background:#fff; }
+
+/* 쇼핑몰 추천 기획전: 카드형 슬라이드 (PC 3.5개 / 모바일 1.5개). 카드 한 장의 모양은 membership-promo-card.css 입니다. */
+.promo-section { max-width:1320px; padding:0 28px; margin:0 auto 100px; }
+.promo-section[hidden] { display:none; }
+.promo-section .section-head { margin-bottom:22px; }
+.promo-track { --promo-visible:3.5; --promo-gaps:3; --promo-gap:20px; display:flex; gap:var(--promo-gap); padding:2px 2px 6px; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+.promo-track::-webkit-scrollbar { display:none; }
+.promo-nav { display:flex; gap:8px; margin-left:auto; }
+.promo-nav[hidden] { display:none; }
+.promo-nav button { width:38px; height:38px; border:1px solid var(--line, #dcd7cc); border-radius:50%; background:#fff; color:var(--ink, #14151f); font-size:22px; line-height:1; cursor:pointer; padding:0 0 3px; }
+.promo-nav button:hover:not(:disabled) { background:#14151f; border-color:#14151f; color:#fff; }
+.promo-nav button:disabled { opacity:.35; cursor:default; }
+.promo-track .promo-card { flex:0 0 calc((100% - var(--promo-gaps) * var(--promo-gap)) / var(--promo-visible)); scroll-snap-align:start; }
+@media (max-width:768px) {
+  .promo-section { padding:0 20px; margin-bottom:64px; }
+  .promo-track { --promo-visible:1.5; --promo-gaps:1; --promo-gap:12px; }
+  .promo-nav { display:none; }
+}

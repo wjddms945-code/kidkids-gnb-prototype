@@ -27,6 +27,8 @@
   // 하단 프로모션 배경 스타일 11종은 membership-promo-styles.js에서 정의합니다(관리자·전체 미리보기·Front 공통).
   const PromoStyles = window.MembershipPromoStyles;
   const promotionPresets = PromoStyles.presets;
+  // 쇼핑몰 광고센터 추천 기획전 연동(샘플 원본 데이터·노출 판단·카드 마크업)은 membership-adcenter.js에서 공통으로 정의합니다.
+  const AdCenter = window.MembershipAdCenter;
 
   const sectionBlueprints = [
     { id: "popular", adminName: "인기 콘텐츠", displayTitle: "지금 많이 보는 콘텐츠", subtitle: "선생님들이 가장 많이 찾는 멤버십 자료예요.", badge: "인기", ctaLabel: "전체 보기", visible: true, layoutTheme: "popular-ranking" },
@@ -107,6 +109,8 @@
   }
 
   function scheduleStatus(item, now = scheduleNowKey()) {
+    // 광고센터 연동 배너: 노출 여부 → 원본 운영 종료·삭제 → 노출 기간 순으로 판단합니다(membership-adcenter.js).
+    if (item?.source) { const exposure = AdCenter.exposureOf(item, now); return { key: exposure.key, label: exposure.label }; }
     if (!scheduleVisible(item)) return { key: "off", label: "비노출" };
     if (item.displayType !== "period") return { key: "live", label: "노출 중" };
     if (!item.startDate || !item.endDate || !item.startTime || !item.endTime) return { key: "incomplete", label: "기간 미설정" };
@@ -121,9 +125,12 @@
   const scheduleDateLabel = value => String(value || "").replace(/-/g, ".");
   const scheduleBoundText = (date, time) => `${scheduleDateLabel(date)} ${time || ""}`.trim();
   const schedulePeriodComplete = item => Boolean(item.startDate && item.endDate && item.startTime && item.endTime);
-  const scheduleText = item => item.displayType === "period"
-    ? (schedulePeriodComplete(item) ? `${scheduleBoundText(item.startDate, item.startTime)} ~ ${scheduleBoundText(item.endDate, item.endTime)}` : "기간 미설정")
-    : "상시";
+  const scheduleText = item => {
+    const schedule = AdCenter.scheduleOf(item);
+    return schedule.displayType === "period"
+      ? (schedulePeriodComplete(schedule) ? `${scheduleBoundText(schedule.startDate, schedule.startTime)} ~ ${scheduleBoundText(schedule.endDate, schedule.endTime)}` : "기간 미설정")
+      : "상시";
+  };
 
   function defaultHeroBanner(monthKey, index = 0) {
     const winter = monthKey === "2026-11";
@@ -143,6 +150,14 @@
     };
   }
 
+  // 광고센터 연동 정보: source = { type, id(원본 배너 ID), linkedAt, overrides(제목·내용·이미지·URL 개별 수정값) }
+  function normalizeSource(saved) {
+    if (!saved || saved.id === undefined || saved.id === null || saved.id === "") return null;
+    const overrides = {};
+    AdCenter.OVERRIDE_KEYS.forEach(key => { if (typeof saved.overrides?.[key] === "string" && saved.overrides[key] !== "") overrides[key] = saved.overrides[key]; });
+    return { type: "adcenter", id: String(saved.id), linkedAt: saved.linkedAt || "", overrides };
+  }
+
   function defaultPromotion(monthKey) {
     const winter = monthKey === "2026-11";
     return {
@@ -154,7 +169,7 @@
         ctaLabel: winter ? "겨울 기획전 바로가기" : "가을 기획전 바로가기",
         colorPreset: winter ? "navy" : PromoStyles.defaultId
       },
-      image: { imageUrl: "", ctaLabel: "바로가기" },
+      image: { imageUrl: "", ctaLabel: "바로가기", title: "", subtitle: "" },
       common: { linkUrl: "/shop/exhibition/season", openNewWindow: false, visible: true }
     };
   }
@@ -198,11 +213,15 @@
       : [settings?.promotion];
     return source.map((saved, index) => {
       const base = normalizePromotion(saved, monthKey);
+      const linked = normalizeSource(saved?.source);
+      const schedule = normalizeSchedule(saved);
+      if (linked && saved?.displayType === "source") schedule.displayType = "source"; // 원본 기간 연동(연동 배너만)
       return {
         ...base,
         id: saved?.id || `promotion-${index + 1}`,
         label: saved?.label || base.design.badge || `하단 프로모션 ${index + 1}`,
-        ...normalizeSchedule(saved),
+        ...schedule,
+        ...(linked ? { source: linked } : {}),
         createdAt: saved?.createdAt || stamp,
         updatedAt: saved?.updatedAt || saved?.createdAt || stamp
       };
@@ -888,7 +907,8 @@
     });
     state.liveMonthKey = stored.liveMonthKey;
     state.appliedCommonSettings = stored.appliedCommonSettings;
-    if (!commonDirty) state.commonSettings = stored.commonSettings;
+    // 저장소 내용이 현재 화면 데이터와 같으면 객체를 유지합니다. (변경 없이 저장해도 이미 그려진 목록의 순서·노출 조작이 계속 반영되도록)
+    if (!commonDirty && JSON.stringify(stored.commonSettings) !== JSON.stringify(state.commonSettings)) state.commonSettings = stored.commonSettings;
     virtualMonthCache = null;
   }
 
@@ -1342,10 +1362,17 @@
    * 마크업은 membership_admin.html의 #heroSchedule / #promoSchedule 입니다.
    */
   function renderScheduleFields(prefix, item) {
+    // 광고센터 연동 배너는 "원본 기간 연동"(원본 오픈일~마감일 그대로) 모드를 더 가집니다. 이때 시작·종료 값은 읽기 전용으로 원본 값을 보여 줍니다.
+    const isSource = prefix === "promo" && Boolean(item.source) && item.displayType === "source";
     const isPeriod = item.displayType === "period";
-    $(`#${prefix}ScheduleAlways`).checked = !isPeriod;
+    $(`#${prefix}ScheduleAlways`).checked = !isPeriod && !isSource;
     $(`#${prefix}SchedulePeriod`).checked = isPeriod;
-    const fields = { StartDate: item.startDate, StartTime: item.startTime, EndDate: item.endDate, EndTime: item.endTime };
+    if (prefix === "promo") {
+      $("#promoScheduleSource").checked = isSource;
+      $("#promoScheduleSourceLabel").hidden = !item.source;
+    }
+    const shown = isSource ? AdCenter.scheduleOf(item) : item;
+    const fields = { StartDate: shown.startDate, StartTime: shown.startTime, EndDate: shown.endDate, EndTime: shown.endTime };
     Object.entries(fields).forEach(([suffix, value]) => {
       const input = $(`#${prefix}${suffix}`);
       input.value = value || "";
@@ -1356,7 +1383,7 @@
     const status = scheduleStatus(item);
     const box = $(`#${prefix}ScheduleStatus`);
     box.className = `schedule-status schedule-chip ${status.key}`;
-    box.textContent = status.key === "off" ? "노출 OFF · 기간과 관계없이 노출되지 않습니다" : `현재 ${status.label}${isPeriod && status.key !== "incomplete" ? ` · ${scheduleText(item)}` : ""}`;
+    box.textContent = status.key === "off" ? "노출 OFF · 기간과 관계없이 노출되지 않습니다" : `현재 ${status.label}${(isPeriod || isSource) && status.key !== "incomplete" ? ` · ${scheduleText(item)}` : ""}`;
   }
 
   // 노출 기간 입력값을 대상 객체에 반영하고 이력을 남깁니다. 저장 전 검증은 validateSchedule에서 합니다.
@@ -1374,13 +1401,20 @@
       const item = getItem();
       if (!item || !input.checked) return;
       const before = scheduleText(item);
-      item.displayType = input.value === "period" ? "period" : "always";
+      const previous = item.displayType;
+      item.displayType = input.value === "period" ? "period" : (input.value === "source" && item.source ? "source" : "always");
       // 기간 지정을 처음 고르면 시각은 하루 종일(00:00 ~ 23:59)로 채워 둡니다. 날짜는 직접 입력합니다.
+      // 연동 배너는 원본 기간 값을 시작점으로 채워 두어 필요한 부분만 고칠 수 있게 합니다.
       if (item.displayType === "period") {
+        if (item.source && !item.startDate && !item.endDate) {
+          const original = AdCenter.get(item.source.id);
+          if (original) { item.startDate = original.openDate; item.endDate = original.closeDate; }
+        }
         item.startTime = item.startTime || SCHEDULE_DEFAULT_START_TIME;
         item.endTime = item.endTime || SCHEDULE_DEFAULT_END_TIME;
       }
-      record(item, before, item.displayType === "period" ? "기간 지정" : "상시");
+      if (previous === item.displayType) return;
+      record(item, before, { period: "기간 지정", source: "원본 기간 연동", always: "상시" }[item.displayType]);
     }));
     [
       ["StartDate", "startDate", "시작일", scheduleDateLabel],
@@ -1553,6 +1587,7 @@
     $$('[data-main-panel]').forEach(panel => { panel.hidden = panel.id !== activeMainPanelId; });
     $$('[data-main-anchor]').forEach(button => button.classList.toggle("active", button.dataset.mainAnchor === activeMainPanelId));
     if (activeMainPanelId === "mainHeroSettings") renderHeroBannerManager();
+    if (activeMainPanelId === "promotionSettings") renderPromotionManager();
     if (activeMainPanelId === "guestSettings") renderGuestSettings();
     const meta = mainPanelMeta[activeMainPanelId] || mainPanelMeta.mainHeroSettings;
     if (currentAdminView === "main" && !historyViewOpen) {
@@ -1561,8 +1596,36 @@
     }
   }
 
+  // 저장하지 않은 변경사항 안내줄을 잠깐 강조해 지금 저장 전 상태임을 눈에 띄게 알립니다.
+  function flashDirtyAlert() {
+    const alertBar = $("#dirtyAlert");
+    if (!alertBar || !dirty) return;
+    alertBar.classList.remove("flash");
+    void alertBar.offsetWidth; // 애니메이션을 처음부터 다시 시작
+    alertBar.classList.add("flash");
+    setTimeout(() => alertBar.classList.remove("flash"), 1400);
+  }
+
+  // 공통 설정에서 이미 열려 있는 메뉴(상단 [공통 설정] 탭, 사이드 메뉴)를 다시 누르면
+  // 히어로 배너·하단 프로모션 편집 화면을 닫고 목록으로 돌아갑니다.
+  // 편집 중인 값은 작업 중 상태로 이미 유지되므로(저장은 [공통 설정 저장]) 이 이동으로 사라지는 내용은 없습니다.
+  function returnToMainList() {
+    const editing = heroManagerMode === "editor" || promoManagerMode === "editor";
+    heroManagerMode = "list";
+    heroEditorIsNew = false;
+    promoManagerMode = "list";
+    promoEditorIsNew = false;
+    renderMainPanel();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (editing && dirty) {
+      toast("목록으로 이동했습니다. 작성한 내용은 유지되며 [공통 설정 저장]을 눌러야 저장됩니다.");
+      flashDirtyAlert();
+    }
+  }
+
   function switchMainPanel(panelId) {
-    if (!mainPanelMeta[panelId] || panelId === activeMainPanelId) return;
+    if (!mainPanelMeta[panelId]) return;
+    if (panelId === activeMainPanelId) { returnToMainList(); return; }
     if (dirty && !window.confirm("저장하지 않은 변경사항이 있습니다. 메뉴를 이동해도 변경 내용은 현재 작업 상태로 유지됩니다.")) return;
     activeMainPanelId = panelId;
     heroManagerMode = "list";
@@ -1625,10 +1688,12 @@
   // 목록의 "노출 기간" 칸: 기간(또는 상시)과 현재 노출 상태 칩
   function schedulePeriodMarkup(item) {
     const status = scheduleStatus(item);
-    const periodHtml = item.displayType === "period" && schedulePeriodComplete(item)
-      ? `<strong class="is-range"><span>${escapeHtml(scheduleBoundText(item.startDate, item.startTime))}</span><span>~ ${escapeHtml(scheduleBoundText(item.endDate, item.endTime))}</span></strong>`
+    const schedule = AdCenter.scheduleOf(item);
+    const periodHtml = schedule.displayType === "period" && schedulePeriodComplete(schedule)
+      ? `<strong class="is-range"><span>${escapeHtml(scheduleBoundText(schedule.startDate, schedule.startTime))}</span><span>~ ${escapeHtml(scheduleBoundText(schedule.endDate, schedule.endTime))}</span></strong>`
       : `<strong>${escapeHtml(scheduleText(item))}</strong>`;
-    return `<div class="hero-admin-period">${periodHtml}<span class="schedule-chip ${status.key}">${status.label}</span></div>`;
+    const sourceNote = item.source && item.displayType === "source" ? '<small class="period-source-note">원본 기간 연동</small>' : "";
+    return `<div class="hero-admin-period">${periodHtml}${sourceNote}<span class="schedule-chip ${status.key}">${status.label}</span></div>`;
   }
 
   function renderHeroBannerManager() {
@@ -1934,35 +1999,122 @@
     if (promo) promo.updatedAt = nowText();
   }
 
+  // 카드형 배너 미리보기: Front「쇼핑몰 추천 기획전」카드와 같은 마크업(membership-adcenter.js cardMarkup)을 그립니다.
+  // 운영자가 등록 전 디자인·입력 내용을 확인하는 영역이라 실제 Front 노출 정책(노출 여부·노출 기간·저장·적용)과 분리합니다.
+  // 노출 OFF·기간 외·미저장 상태여도 카드를 숨기거나 흐리게 하지 않고, 노출 OFF일 때만 아래에 안내문을 보여 줍니다. 카드를 눌러도 이동하지 않습니다(div).
   function renderPromotionLivePreview() {
     const promo = currentPromotion();
     if (!promo) return;
-    const preview = $("#promoLivePreview");
-    const isImage = promo.bannerType === "image";
-    // 문구는 모든 배경 스타일에서 흰색 계열입니다. 목록에 없는 저장값은 기본 스타일(주황)로 대체해서 그립니다.
-    const { preset } = PromoStyles.resolve(promo.design.colorPreset);
-    preview.className = `promo-live-preview${isImage ? " image-mode" : ""}`;
-    preview.style.background = isImage && promo.image.imageUrl
-      ? `center / cover no-repeat url("${promo.image.imageUrl.replace(/"/g, "%22")}")`
-      : (isImage ? "linear-gradient(135deg,#dfe4ec,#f3f5f8)" : preset.gradient);
-    const ctaLabel = isImage ? promo.image.ctaLabel : promo.design.ctaLabel;
-    preview.innerHTML = isImage
-      ? `${!promo.image.imageUrl ? '<span class="preview-image-empty">통이미지를 등록해주세요</span>' : ""}${ctaLabel ? `<span class="preview-promo-cta">${escapeHtml(ctaLabel)}</span>` : ""}`
-      : `<div class="preview-promo-content"><span class="preview-promo-badge">${escapeHtml(promo.design.badge)}</span><h3>${escapeHtml(promo.design.title)}</h3><p>${escapeHtml(promo.design.subtitle)}</p></div>${ctaLabel ? `<span class="preview-promo-cta">${escapeHtml(ctaLabel)}</span>` : ""}`;
-    // 배너 미리보기는 운영자가 입력 내용과 디자인을 확인하는 영역이라 실제 Front 노출 정책(노출 여부·노출 기간·저장·적용)과 분리합니다.
-    // 노출 OFF·기간 외·미저장 상태여도 배너를 숨기거나 흐리게 하지 않고, 노출 OFF일 때만 배너 아래에 안내문을 보여 줍니다.
+    $("#promoLivePreview").innerHTML = AdCenter.cardMarkup(AdCenter.resolveBanner(promo), { tag: "div" });
     $("#promoPreviewNotice").hidden = Boolean(promo.common.visible);
   }
 
-  // 목록의 배너 썸네일(작게 축소한 디자인형/통이미지형 모습)
+  // 목록의 썸네일(카드 이미지 비율 5:3): 이미지가 있으면 이미지, 직접 등록 디자인형은 배경 스타일 그라디언트
   function promotionThumbMarkup(promo) {
-    if (promo.bannerType === "image") {
-      return promo.image.imageUrl
-        ? `<div class="promo-admin-thumb" style="background-image:url('${escapeHtml(promo.image.imageUrl).replace(/'/g, "%27")}')"></div>`
+    const view = AdCenter.resolveBanner(promo);
+    if (view.thumbKind === "image") {
+      return view.imageUrl
+        ? `<div class="promo-admin-thumb" style="background-image:url('${escapeHtml(view.imageUrl).replace(/'/g, "%27")}')"></div>`
         : '<div class="promo-admin-thumb is-empty">이미지 없음</div>';
     }
-    const { preset } = PromoStyles.resolve(promo.design.colorPreset);
-    return `<div class="promo-admin-thumb" style="background:${preset.gradient}"><span>${escapeHtml(promo.design.title || "")}</span></div>`;
+    return `<div class="promo-admin-thumb" style="background:${view.gradient}"><span>${escapeHtml(view.badge || view.title || "")}</span></div>`;
+  }
+
+  /*
+   * 광고센터 연동 배너 편집 도우미
+   * - 개별 수정값(source.overrides)은 원본값보다 우선하고, 수정하지 않은 항목은 원본을 따라갑니다.
+   * - 입력을 비우거나 원본과 같은 값으로 바꾸면 그 항목은 수정값을 두지 않고 원본 연동으로 돌아갑니다.
+   * - 수정값은 멤버십전용관에만 저장되며 광고센터 원본은 바꾸지 않습니다.
+   */
+  const OVERRIDE_LABELS = { title: "제목", content: "내용", imageUrl: "배너 이미지", linkUrl: "URL" };
+
+  function setPromoOverride(promo, key, value) {
+    if (!promo?.source) return;
+    const original = AdCenter.get(promo.source.id);
+    const overrides = promo.source.overrides = promo.source.overrides || {};
+    if (value === "" || (original && value === original[key])) delete overrides[key];
+    else overrides[key] = value;
+  }
+
+  // bindCopyInput이 읽고 쓰는 대상: 읽을 때는 화면에 쓰는 값(원본+수정값), 쓸 때는 개별 수정값으로 저장
+  function promoOverrideTarget() {
+    return new Proxy({}, {
+      get: (_, key) => { const promo = currentPromotion(); return promo?.source ? (AdCenter.resolveBanner(promo)[key] ?? "") : ""; },
+      set: (_, key, value) => { setPromoOverride(currentPromotion(), key, value); return true; }
+    });
+  }
+
+  // 목록·이력에 쓰는 이름: 연동 배너는 현재 화면에 쓰는 제목(수정값 우선), 직접 등록은 프로모션명
+  function promoDisplayName(promo) {
+    return promo.source ? (AdCenter.resolveBanner(promo).title || promo.label) : promo.label;
+  }
+
+  // syncInputs=false: 입력 중에는 입력칸 값을 다시 쓰지 않고(커서·지우기 동작 유지) 상태 표시만 갱신합니다.
+  function renderLinkedPanel(promo, syncInputs = true) {
+    const linked = Boolean(promo.source);
+    $$('[data-override-state="linkUrl"], [data-override-reset="linkUrl"]').forEach(element => { element.hidden = !linked; });
+    if (!linked) return;
+    const view = AdCenter.resolveBanner(promo);
+    const kind = AdCenter.kindOf(promo);
+    const original = view.original;
+    $("#promoKindChip").textContent = kind.label;
+    $("#promoKindChip").className = `promo-kind-chip ${kind.key}`;
+    const metaRows = [
+      ["원본 배너 ID", escapeHtml(view.sourceId)],
+      ["원본 운영 상태", `<span class="promo-source-state ${view.sourceState}">${escapeHtml(view.sourceStateLabel)}</span>`],
+      ["원본 운영 기간", original ? `${escapeHtml(scheduleDateLabel(original.openDate))} ~ ${escapeHtml(scheduleDateLabel(original.closeDate))}` : "-"],
+      ["원본 갱신일시", original ? escapeHtml(original.updatedAt) : "-"],
+      ["연동일", escapeHtml(promo.source.linkedAt || "-")]
+    ];
+    $("#promoLinkedMeta").innerHTML = metaRows.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("");
+    if (syncInputs) {
+      setCopyValue("promoLinkedTitle", view.title);
+      setCopyValue("promoLinkedContent", view.content);
+      setCopyValue("promoUrlInput", view.linkUrl);
+    }
+    const image = $("#promoLinkedImage");
+    image.style.backgroundImage = view.imageUrl ? `url("${view.imageUrl.replace(/"/g, "%22")}")` : "none";
+    image.classList.toggle("empty", !view.imageUrl);
+    AdCenter.OVERRIDE_KEYS.forEach(key => {
+      const overridden = Boolean(view.overridden[key]);
+      $$(`[data-override-state="${key}"]`).forEach(element => {
+        element.textContent = overridden ? "수정됨" : "원본 연동";
+        element.className = `override-state ${overridden ? "is-edited" : "is-synced"}`;
+        element.title = overridden && original ? `원본: ${original[key]}` : "";
+      });
+      $$(`[data-override-reset="${key}"]`).forEach(button => { button.hidden = !overridden; });
+    });
+    $("#promoRestoreBtn").disabled = kind.key !== "linked-edited" || view.sourceMissing;
+    const alertText = { deleted: "광고센터에서 삭제된 기획전입니다. Front에 노출되지 않습니다. 필요 없으면 목록에서 삭제해 주세요.", ended: "광고센터에서 운영이 종료된 기획전입니다. 노출 기간과 관계없이 Front에 노출되지 않습니다." }[view.sourceState] || "";
+    $("#promoSourceAlert").hidden = !alertText;
+    $("#promoSourceAlert").textContent = alertText;
+  }
+
+  function restorePromoField(key) {
+    const promo = currentPromotion();
+    if (!promo?.source || !promo.source.overrides?.[key]) return;
+    const before = promo.source.overrides[key];
+    delete promo.source.overrides[key];
+    touchCurrentPromotion();
+    setDirty();
+    recordHistory(`하단 프로모션 ‘${promoDisplayName(promo)}’ ${OVERRIDE_LABELS[key]} 원본값 사용`, { areaKey: "promotion", area: "공통 설정 > 하단 프로모션", type: "수정", item: OVERRIDE_LABELS[key], before: `수정값 ${before}`, after: "원본값 사용" });
+    renderPromotionSettings();
+    toast(`${OVERRIDE_LABELS[key]}을(를) 원본 값으로 되돌렸습니다.`, "success");
+  }
+
+  // 원본으로 복원: 제목·내용·이미지·URL 수정값과 직접 지정한 노출 기간을 모두 되돌립니다. 노출 여부·순서·새창 열기는 유지합니다.
+  function restorePromoAll() {
+    const promo = currentPromotion();
+    if (!promo?.source || AdCenter.kindOf(promo).key !== "linked-edited") return;
+    if (!window.confirm("수정한 제목·내용·이미지·URL·노출 기간을 모두 광고센터 원본 값으로 되돌립니다.\n노출 여부와 노출 순서는 그대로 유지됩니다. 계속할까요?")) return;
+    promo.source.overrides = {};
+    promo.displayType = "source";
+    promo.startDate = promo.startTime = promo.endDate = promo.endTime = "";
+    touchCurrentPromotion();
+    setDirty();
+    recordHistory(`하단 프로모션 ‘${promoDisplayName(promo)}’ 원본으로 복원`, { areaKey: "promotion", area: "공통 설정 > 하단 프로모션", type: "수정", item: "원본으로 복원", before: "연동·수정", after: "연동" });
+    renderPromotionSettings();
+    toast("광고센터 원본 값으로 복원했습니다.", "success");
   }
 
   function renderPromotionManager() {
@@ -1972,16 +2124,23 @@
     const editorOpen = promoManagerMode === "editor" && Boolean(currentPromotion());
     $("#promoListView").hidden = editorOpen;
     $("#promoEditorView").hidden = !editorOpen;
-    $("#promoSetList").innerHTML = promotions.length ? promotions.map((promo, index) => `
-      <article class="promo-admin-row" data-promo-set="${escapeHtml(promo.id)}">
+    $("#promoSetList").innerHTML = promotions.length ? promotions.map((promo, index) => {
+      const view = AdCenter.resolveBanner(promo);
+      const kind = AdCenter.kindOf(promo);
+      const name = view.title || promo.label;
+      const typeText = promo.source ? `광고센터 원본 ID ${view.sourceId}` : (promo.bannerType === "image" ? "통이미지형" : `디자인형 · ${view.title || "-"}`);
+      return `
+      <article class="promo-admin-row" data-promo-set="${escapeHtml(promo.id)}" data-promo-kind="${kind.key}">
         <div class="hero-admin-order"><strong>${String(index + 1).padStart(2, "0")}</strong><span><button data-promo-move="up" data-promo-id="${escapeHtml(promo.id)}" ${index === 0 ? "disabled" : ""} title="위로">↑</button><button data-promo-move="down" data-promo-id="${escapeHtml(promo.id)}" ${index === promotions.length - 1 ? "disabled" : ""} title="아래로">↓</button></span></div>
         ${promotionThumbMarkup(promo)}
-        <div class="promo-admin-info"><strong class="hero-admin-name" title="${escapeHtml(promo.label)}">${escapeHtml(promo.label)}${promo.common.linkUrl ? '<small class="hero-link-badge">LINK</small>' : ""}</strong><span title="${escapeHtml(promo.bannerType === "image" ? "" : promo.design.title)}">${promo.bannerType === "image" ? "통이미지형" : `디자인형 · ${escapeHtml(promo.design.title || "-")}`}</span></div>
+        <div class="promo-admin-info"><strong class="hero-admin-name" title="${escapeHtml(name)}">${escapeHtml(name)}${view.linkUrl ? '<small class="hero-link-badge">LINK</small>' : ""}</strong><span title="${escapeHtml(typeText)}">${escapeHtml(typeText)}</span></div>
+        <div class="promo-kind-cell"><span class="promo-kind-chip ${kind.key}">${kind.label}</span>${promo.source ? `<small class="promo-source-state ${view.sourceState}">원본 ${escapeHtml(view.sourceStateLabel)}</small>` : ""}</div>
         <label class="hero-admin-visible" title="프로모션 노출"><span class="toggle"><input type="checkbox" data-promo-set-visible="${escapeHtml(promo.id)}" ${promo.common.visible ? "checked" : ""} /><span class="toggle-track"></span></span><strong>${promo.common.visible ? "ON" : "OFF"}</strong></label>
         ${schedulePeriodMarkup(promo)}
         <span class="hero-admin-date">${escapeHtml(String(promo.updatedAt || promo.createdAt || "-").slice(0, 10))}</span>
         <div class="hero-admin-actions"><button class="btn small" data-promo-preview="${escapeHtml(promo.id)}">미리보기</button><button class="btn small" data-promo-edit="${escapeHtml(promo.id)}">수정</button><button class="btn small danger" data-promo-remove="${escapeHtml(promo.id)}">삭제</button></div>
-      </article>`).join("") : '<div class="hero-admin-empty">등록된 하단 프로모션이 없습니다. 프로모션을 등록하면 Front 하단에 노출됩니다.</div>';
+      </article>`;
+    }).join("") : '<div class="hero-admin-empty">등록된 하단 프로모션이 없습니다. [기획전 불러오기]로 쇼핑몰 추천 기획전을 불러오거나 [프로모션 직접 등록]으로 멤버십전용관 전용 배너를 등록해 주세요.</div>';
 
     if (editorOpen) {
       $("#promoEditorTitle").textContent = promoEditorIsNew ? "하단 프로모션 등록" : "하단 프로모션 수정";
@@ -2010,10 +2169,16 @@
     }));
     $$("[data-promo-remove]").forEach(button => button.addEventListener("click", () => {
       const index = promotions.findIndex(item => item.id === button.dataset.promoRemove);
-      if (index < 0 || !window.confirm("이 하단 프로모션을 삭제할까요?")) return;
+      if (index < 0) return;
+      const target = promotions[index];
+      const confirmText = target.source
+        ? "이 연동 기획전을 목록에서 삭제할까요?\n광고센터 원본은 삭제되지 않으며, 필요하면 [기획전 불러오기]에서 다시 불러올 수 있습니다. (수정한 내용은 사라집니다)"
+        : "이 하단 프로모션을 삭제할까요?";
+      if (!window.confirm(confirmText)) return;
       const [removed] = promotions.splice(index, 1);
       activePromotionId = promotions[Math.max(0, index - 1)]?.id || "";
-      setDirty(`하단 프로모션 ‘${removed.label}’ 삭제`);
+      setDirty();
+      recordHistory(`하단 프로모션 ‘${promoDisplayName(removed)}’ 삭제`, { areaKey: "promotion", area: "공통 설정 > 하단 프로모션", type: "삭제", item: removed.source ? `연동 기획전(원본 ID ${removed.source.id})` : "하단 프로모션" });
       renderPromotionManager();
     }));
   }
@@ -2040,7 +2205,7 @@
       label: `새 하단 프로모션 ${promotions.length + 1}`,
       bannerType: "design",
       design: { badge: "", title: "", subtitle: "", ctaLabel: "바로가기", colorPreset: PromoStyles.defaultId },
-      image: { imageUrl: "", ctaLabel: "바로가기" },
+      image: { imageUrl: "", ctaLabel: "바로가기", title: "", subtitle: "" },
       common: { linkUrl: "", openNewWindow: false, visible: false },
       displayType: "always",
       startDate: "",
@@ -2057,22 +2222,184 @@
     toast("새 하단 프로모션 등록 화면을 열었습니다.", "success");
   }
 
+  /*
+   * 기획전 불러오기 (2안 · 수동 연동)
+   * - 쇼핑몰 광고센터 > 추천 기획전 > 하단 배너 목록을 팝업으로 보여 주고, 운영자가 고른 기획전만 편성 목록 마지막에 추가합니다.
+   * - 팝업을 열 때마다 최신 광고센터 데이터를 조회합니다. 새 기획전은 팝업 목록에는 자동으로 보이지만 편성 목록에는 자동 추가하지 않습니다.
+   * - 한 번 불러온 기획전은 원본 배너 ID(source.id)로 연동 관계를 유지하고, 이후 원본 수정·기간 변경·운영 종료·삭제는 자동 반영됩니다.
+   * - 운영 종료·삭제된 기획전은 불러오기 대상에서 제외하고, 이미 등록된 기획전은 '등록됨'으로 표시하며 선택할 수 없습니다.
+   * 광고센터 원본은 읽기만 하고 변경하지 않습니다.
+   */
+  const adImport = { items: [], selected: new Set(), query: "", fetchedAt: "", loading: false, requestId: 0 };
+
+  const registeredSourceIds = () => new Set(commonPageSettings().promotions.filter(promo => promo.source).map(promo => String(promo.source.id)));
+
+  function setAdImportOpen(open) {
+    $("#adImportBackdrop").classList.toggle("open", open);
+    $("#adImportBackdrop").setAttribute("aria-hidden", open ? "false" : "true");
+  }
+
+  async function openAdImport() {
+    adImport.selected.clear();
+    adImport.query = "";
+    adImport.items = [];
+    adImport.loading = true;
+    const requestId = ++adImport.requestId;
+    $("#adImportSearch").value = "";
+    renderAdImport();
+    setAdImportOpen(true);
+    $("#adImportSearch").focus();
+    const result = await AdCenter.fetchLatest(); // 진입 시 최신 광고센터 데이터 조회
+    if (requestId !== adImport.requestId) return;
+    adImport.items = result.items.filter(item => AdCenter.isImportable(item));
+    adImport.fetchedAt = result.fetchedAt;
+    adImport.loading = false;
+    renderAdImport();
+  }
+
+  function closeAdImport() {
+    adImport.requestId += 1;
+    setAdImportOpen(false);
+  }
+
+  function renderAdImport() {
+    const list = $("#adImportList");
+    $("#adImportFetched").textContent = adImport.fetchedAt ? `광고센터 조회 ${adImport.fetchedAt}` : "";
+    if (adImport.loading) {
+      $("#adImportSummary").textContent = "광고센터에서 최신 기획전 목록을 조회하고 있습니다…";
+      list.innerHTML = '<div class="ad-import-empty">조회 중…</div>';
+      updateAdImportFooter();
+      return;
+    }
+    const registered = registeredSourceIds();
+    const query = adImport.query.trim().toLowerCase();
+    const rows = adImport.items.filter(item => !query || item.title.toLowerCase().includes(query));
+    $("#adImportSummary").textContent = query ? `검색 결과 ${rows.length}개 (불러올 수 있는 기획전 ${adImport.items.length}개 중)` : `불러올 수 있는 기획전 ${adImport.items.length}개`;
+    list.innerHTML = rows.length ? rows.map(item => {
+      const isRegistered = registered.has(String(item.id));
+      const state = AdCenter.stateOf(item);
+      const selected = adImport.selected.has(String(item.id));
+      return `
+        <div class="clip-search-result ad-import-row ${isRegistered ? "is-added" : ""} ${selected ? "selected" : ""}" data-ad-row="${escapeHtml(item.id)}">
+          <input class="clip-search-select" type="checkbox" data-ad-select="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.title)} 선택" ${isRegistered ? "disabled" : ""} ${selected ? "checked" : ""} />
+          <img src="${escapeHtml(item.imageUrl)}" alt="" />
+          <span class="clip-search-result-copy">
+            <span>배너 ID ${escapeHtml(item.id)}</span>
+            <strong title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</strong>
+            <span class="clip-search-meta"><em>오픈일 ${escapeHtml(scheduleDateLabel(item.openDate))}</em><em>마감일 ${escapeHtml(scheduleDateLabel(item.closeDate))}</em></span>
+          </span>
+          <span class="clip-search-result-actions">
+            <span class="promo-source-state ${state}">${escapeHtml(AdCenter.STATE_LABEL[state])}</span>
+            ${isRegistered ? '<span class="ad-import-registered">등록됨</span>' : ""}
+          </span>
+        </div>`;
+    }).join("") : `<div class="ad-import-empty">${query ? "검색 조건에 맞는 기획전이 없습니다." : "불러올 수 있는 기획전이 없습니다."}</div>`;
+    $$("[data-ad-select]").forEach(input => input.addEventListener("change", () => {
+      if (input.checked) adImport.selected.add(input.dataset.adSelect);
+      else adImport.selected.delete(input.dataset.adSelect);
+      input.closest("[data-ad-row]").classList.toggle("selected", input.checked);
+      updateAdImportFooter();
+    }));
+    updateAdImportFooter();
+  }
+
+  // 지금 목록(검색 결과)에서 선택할 수 있는 기획전. 이미 등록된("등록됨") 기획전은 제외합니다.
+  function selectableAdImportItems() {
+    if (adImport.loading) return [];
+    const registered = registeredSourceIds();
+    const query = adImport.query.trim().toLowerCase();
+    return adImport.items.filter(item => (!query || item.title.toLowerCase().includes(query)) && !registered.has(String(item.id)));
+  }
+
+  function updateAdImportFooter() {
+    const registered = registeredSourceIds();
+    const count = [...adImport.selected].filter(id => !registered.has(id)).length;
+    $("#adImportSelectedCount").textContent = String(count);
+    $("#adImportApply").disabled = adImport.loading || count === 0;
+    // 전체 선택: 보이는 목록의 선택 가능한 기획전을 기준으로 체크·부분 선택(−)·비활성 상태를 맞춥니다.
+    const selectable = selectableAdImportItems();
+    const chosen = selectable.filter(item => adImport.selected.has(String(item.id))).length;
+    const all = $("#adImportSelectAll");
+    all.disabled = selectable.length === 0;
+    all.checked = selectable.length > 0 && chosen === selectable.length;
+    all.indeterminate = chosen > 0 && chosen < selectable.length;
+    $("#adImportSelectAllLabel").textContent = adImport.query.trim() ? "검색 결과 전체 선택" : "전체 선택";
+  }
+
+  // 전체 선택/해제: 보이는 목록에서 선택 가능한 기획전만 대상으로 하며 표시 순서대로 선택합니다(검색으로 가려진 기존 선택은 유지).
+  function toggleAdImportAll(checked) {
+    const targets = selectableAdImportItems().map(item => String(item.id));
+    targets.forEach(id => adImport.selected.delete(id)); // 다시 넣어서 보이는 순서대로 정렬
+    if (checked) targets.forEach(id => adImport.selected.add(id));
+    $$("[data-ad-select]").forEach(input => {
+      if (input.disabled) return;
+      input.checked = checked;
+      input.closest("[data-ad-row]").classList.toggle("selected", checked);
+    });
+    updateAdImportFooter();
+  }
+
+  // 선택한 기획전을 편성 목록 마지막 순서에 연동 배너로 추가합니다. 노출 여부 기본값 ON, 노출 기간은 원본 기간 연동입니다.
+  function applyAdImport() {
+    const registered = registeredSourceIds();
+    const ids = [...adImport.selected].filter(id => !registered.has(id));
+    if (!ids.length) return;
+    const promotions = commonPageSettings().promotions;
+    const timestamp = nowText();
+    const added = [];
+    const skipped = [];
+    ids.forEach(id => {
+      const latest = AdCenter.get(id); // 불러오는 시점의 최신 원본으로 다시 확인
+      if (!latest || !AdCenter.isImportable(latest)) { skipped.push(id); return; }
+      const promo = {
+        id: `promotion-ad-${latest.id}-${Date.now().toString(36)}`,
+        label: latest.title,
+        bannerType: "design",
+        design: { badge: "", title: "", subtitle: "", ctaLabel: "바로가기", colorPreset: PromoStyles.defaultId },
+        image: { imageUrl: "", ctaLabel: "바로가기", title: "", subtitle: "" },
+        common: { linkUrl: "", openNewWindow: false, visible: true },
+        displayType: "source",
+        startDate: "", startTime: "", endDate: "", endTime: "",
+        source: { type: "adcenter", id: String(latest.id), linkedAt: timestamp, overrides: {} },
+        createdAt: timestamp,
+        updatedAt: timestamp
+      };
+      promotions.push(promo);
+      added.push(promo);
+    });
+    closeAdImport();
+    if (!added.length) { toast("운영 종료되었거나 삭제된 기획전은 불러올 수 없습니다.", "error"); return; }
+    activePromotionId = added[0].id;
+    setDirty();
+    recordHistory(`하단 프로모션 기획전 ${added.length}건 불러오기`, { areaKey: "promotion", area: "공통 설정 > 하단 프로모션", type: "등록", item: "기획전 불러오기", before: "-", after: added.map(promo => `${promo.label}(원본 ID ${promo.source.id})`).join(", ") });
+    renderPromotionManager();
+    toast(skipped.length ? `선택한 기획전을 불러왔습니다. (운영 종료·삭제 ${skipped.length}건 제외)` : "선택한 기획전을 불러왔습니다.", "success");
+  }
+
   function renderPromotionSettings() {
     const promo = currentPromotion();
     if (!promo) return;
+    // 광고센터 연동 배너는 제목·내용·이미지·URL을 "원본 연동 / 수정됨"으로 보여 주는 연동 패널을 쓰고, 배너 유형·디자인형/통이미지형 설정은 직접 등록 배너에만 보입니다.
+    const linked = Boolean(promo.source);
+    const view = AdCenter.resolveBanner(promo);
+    $("#promoLinkedPanel").hidden = !linked;
+    $("#promoNameField").hidden = linked;
+    $(".promo-type-area").hidden = linked;
     setCopyValue("promoNameInput", promo.label);
-    $("#promoEditorLabel").textContent = promo.label || "이름 없는 프로모션";
+    $("#promoEditorLabel").textContent = (linked ? view.title : promo.label) || "이름 없는 프로모션";
     renderScheduleFields("promo", promo);
     $("#promoTypeDesign").checked = promo.bannerType === "design";
     $("#promoTypeImage").checked = promo.bannerType === "image";
-    $("#promoDesignSettings").hidden = promo.bannerType !== "design";
-    $("#promoImageSettings").hidden = promo.bannerType !== "image";
+    $("#promoDesignSettings").hidden = linked || promo.bannerType !== "design";
+    $("#promoImageSettings").hidden = linked || promo.bannerType !== "image";
     setCopyValue("promoBadgeInput", promo.design.badge);
     setCopyValue("promoTitleInput", promo.design.title);
     setCopyValue("promoSubtitleInput", promo.design.subtitle);
     setCopyValue("promoCtaInput", promo.design.ctaLabel);
+    setCopyValue("promoImageTitleInput", promo.image.title);
+    setCopyValue("promoImageSubtitleInput", promo.image.subtitle);
     setCopyValue("promoImageCtaInput", promo.image.ctaLabel);
-    setCopyValue("promoUrlInput", promo.common.linkUrl);
+    setCopyValue("promoUrlInput", linked ? view.linkUrl : promo.common.linkUrl);
     $("#promoOpenNewWindowInput").checked = promo.common.openNewWindow;
     $("#promoOpenNewWindowLabel").textContent = promo.common.openNewWindow ? "ON" : "OFF";
     $("#promoCommonVisibleInput").checked = promo.common.visible;
@@ -2101,11 +2428,16 @@
     const imagePreview = $("#promoImageAdminPreview");
     imagePreview.classList.toggle("empty", !promo.image.imageUrl);
     imagePreview.style.backgroundImage = promo.image.imageUrl ? `url("${promo.image.imageUrl.replace(/"/g, "%22")}")` : "none";
+    renderLinkedPanel(promo);
     renderPromotionLivePreview();
   }
 
   function switchAdminView(nextView) {
-    if (nextView === currentAdminView && !historyViewOpen) return;
+    if (nextView === currentAdminView && !historyViewOpen) {
+      // 이미 공통 설정 화면이면 상단 [공통 설정] 탭은 편집 화면에서 목록으로 돌아가는 역할을 합니다.
+      if (nextView === "main") returnToMainList();
+      return;
+    }
     if (dirty && !window.confirm("저장하지 않은 변경사항이 있습니다. 이 페이지를 나가시겠습니까?")) return;
     currentAdminView = nextView;
     historyViewOpen = false;
@@ -3651,7 +3983,8 @@
     previewMonth.pageSettings = { ...clone(commonPageSettings()), categories: clone(currentMonth().pageSettings.categories) };
     // 선택한 프로모션 한 개를 노출 여부·기간과 관계없이 확인합니다.
     previewMonth.pageSettings.promotions = [{ ...clone(promo), common: { ...clone(promo.common), visible: true }, displayType: "always", startDate: "", startTime: "", endDate: "", endTime: "" }];
-    const payload = { monthKey: currentMonthKey, month: previewMonth, selectedSectionId: currentSectionId, focusSelectedSection: false, scrollTo: "promotion", generatedAt: nowText() };
+    // forcePromotion: 이 배너 한 개를 노출 여부·기간·원본 운영 상태와 관계없이 카드로 확인합니다(실제 Front 노출 판단과 별개).
+    const payload = { monthKey: currentMonthKey, month: previewMonth, selectedSectionId: currentSectionId, focusSelectedSection: false, scrollTo: "promotion", forcePromotion: true, generatedAt: nowText() };
     try { localStorage.setItem(PREVIEW_KEY, JSON.stringify(payload)); } catch (error) { console.warn(error); }
     window.getMembershipPreviewData = () => clone(payload);
     window.open("membership_admin_preview.html", "_blank", "noopener=false");
@@ -3847,18 +4180,32 @@
 
     // ----- 하단 프로모션 목록·편집기 -----
     $("#addPromotionBtn").addEventListener("click", addPromotion);
+    $("#importAdBannerBtn").addEventListener("click", openAdImport);
+    $("#adImportClose").addEventListener("click", closeAdImport);
+    $("#adImportCancel").addEventListener("click", closeAdImport);
+    $("#adImportBackdrop").addEventListener("click", event => { if (event.target.id === "adImportBackdrop") closeAdImport(); });
+    $("#adImportApply").addEventListener("click", applyAdImport);
+    $("#adImportSelectAll").addEventListener("change", event => toggleAdImportAll(event.target.checked));
+    $("#adImportSearch").addEventListener("input", event => { adImport.query = event.target.value; renderAdImport(); });
+    $("#adImportSearch").addEventListener("keydown", event => { if (event.key === "Enter") { adImport.query = event.target.value; renderAdImport(); } });
+    $("#adImportSearchBtn").addEventListener("click", () => { adImport.query = $("#adImportSearch").value; renderAdImport(); });
     $("#promoEditorBackBtn").addEventListener("click", closePromotionEditor);
     $("#promoEditorDoneBtn").addEventListener("click", () => {
       const promo = currentPromotion();
       if (!promo) return;
-      if (!String(promo.label || "").trim()) { toast("프로모션명을 입력해 주세요.", "error"); $("#promoNameInput").focus(); return; }
+      const linkedPromo = Boolean(promo.source);
+      if (!linkedPromo && !String(promo.label || "").trim()) { toast("프로모션명을 입력해 주세요.", "error"); $("#promoNameInput").focus(); return; }
+      if (linkedPromo && !AdCenter.resolveBanner(promo).title.trim()) { toast("제목을 입력해 주세요.", "error"); $("#promoLinkedTitle").focus(); return; }
       try {
-        promo.common.linkUrl = normalizeLinkUrl($("#promoUrlInput").value, "프로모션 URL");
+        const normalizedUrl = normalizeLinkUrl($("#promoUrlInput").value, "프로모션 URL");
+        if (linkedPromo) setPromoOverride(promo, "linkUrl", normalizedUrl);
+        else promo.common.linkUrl = normalizedUrl;
       } catch (error) {
         toast(error.message, "error");
         $("#promoUrlInput").focus();
         return;
       }
+      if (linkedPromo) promo.label = AdCenter.resolveBanner(promo).title || promo.label;
       const scheduleError = validateSchedule(promo, "promo");
       if (scheduleError) { toast(scheduleError, "error"); return; }
       promo.updatedAt = nowText();
@@ -3867,7 +4214,9 @@
       toast(wasNew ? "하단 프로모션을 등록했습니다." : "하단 프로모션 수정을 완료했습니다.", "success");
     });
     bindScheduleFields("promo", currentPromotion, "하단 프로모션", { areaKey: "promotion", area: "공통 설정 > 하단 프로모션" }, () => {
-      renderScheduleFields("promo", currentPromotion());
+      const promo = currentPromotion();
+      renderScheduleFields("promo", promo);
+      renderLinkedPanel(promo, false); // 노출 기간을 직접 지정하면 등록 방식이 '연동·수정'으로 바뀝니다.
     });
     $("#addLayoutSectionBtn").addEventListener("click", addLayoutSection);
     $("#openStructureBtn").addEventListener("click", () => setStructureOpen(true));
@@ -3960,7 +4309,19 @@
     bindCopyInput("promoSubtitleInput", promoTarget("design"), "subtitle", "프로모션 보조문구 수정", promoLiveUpdate);
     bindCopyInput("promoCtaInput", promoTarget("design"), "ctaLabel", "프로모션 디자인형 CTA 수정", promoLiveUpdate);
     bindCopyInput("promoImageCtaInput", promoTarget("image"), "ctaLabel", "프로모션 통이미지형 CTA 수정", promoLiveUpdate);
-    bindCopyInput("promoUrlInput", promoTarget("common"), "linkUrl", "프로모션 링크 수정", touchCurrentPromotion);
+    bindCopyInput("promoImageTitleInput", promoTarget("image"), "title", "프로모션 통이미지형 카드 제목 수정", promoLiveUpdate);
+    bindCopyInput("promoImageSubtitleInput", promoTarget("image"), "subtitle", "프로모션 통이미지형 카드 보조문구 수정", promoLiveUpdate);
+    // 광고센터 연동 배너: 제목·내용·URL은 입력하면 개별 수정값으로 저장되고(원본과 같거나 비우면 원본 연동), 등록 방식 표시를 갱신합니다.
+    const linkedLiveUpdate = () => { touchCurrentPromotion(); renderPromotionLivePreview(); const promo = currentPromotion(); if (promo) renderLinkedPanel(promo, false); };
+    const resyncLinkedInputs = () => { const promo = currentPromotion(); if (promo?.source) renderLinkedPanel(promo, true); };
+    bindCopyInput("promoLinkedTitle", promoOverrideTarget, "title", "연동 기획전 제목 수정", linkedLiveUpdate);
+    bindCopyInput("promoLinkedContent", promoOverrideTarget, "content", "연동 기획전 내용 수정", linkedLiveUpdate);
+    ["promoLinkedTitle", "promoLinkedContent"].forEach(id => $(`#${id}`).addEventListener("blur", resyncLinkedInputs));
+    bindCopyInput("promoUrlInput", () => (currentPromotion()?.source ? promoOverrideTarget() : (currentPromotion()?.common || {})), "linkUrl", "프로모션 링크 수정", linkedLiveUpdate);
+    $("#promoUrlInput").addEventListener("blur", resyncLinkedInputs);
+    $$("[data-override-reset]").forEach(button => button.addEventListener("click", () => restorePromoField(button.dataset.overrideReset)));
+    $("#promoRestoreBtn").addEventListener("click", restorePromoAll);
+    $("#promoLinkedImageBtn").addEventListener("click", () => $("#promoImageFileInput").click());
     bindCopyInput("sectionDisplayTitleInput", currentSection, "displayTitle", "섹션 Front 타이틀 수정");
     bindCopyInput("sectionSubtitleInput", currentSection, "subtitle", "섹션 보조문구 수정");
     $$("[data-section-badge]").forEach(button => button.addEventListener("click", () => toggleSectionBadge(button.dataset.sectionBadge)));
@@ -4009,7 +4370,19 @@
       try {
         const promo = currentPromotion();
         if (!promo) return;
-        promo.image.imageUrl = await fileToDataUrl(file);
+        const dataUrl = await fileToDataUrl(file);
+        if (promo.source) {
+          // 연동 배너: 이미지를 바꿔도 광고센터 원본 이미지는 그대로이고, 멤버십전용관에서만 이 이미지로 표시됩니다.
+          const before = AdCenter.resolveBanner(promo).overridden.imageUrl ? "수정값 이미지" : "원본 이미지";
+          setPromoOverride(promo, "imageUrl", dataUrl);
+          touchCurrentPromotion();
+          setDirty();
+          recordHistory(`하단 프로모션 ‘${promoDisplayName(promo)}’ 배너 이미지 변경`, { areaKey: "promotion", area: "공통 설정 > 하단 프로모션", type: "이미지 변경", item: "배너 이미지", before, after: "멤버십전용관 수정 이미지" });
+          renderPromotionSettings();
+          toast("배너 이미지를 변경했습니다. 광고센터 원본 이미지는 바뀌지 않습니다.", "success");
+          return;
+        }
+        promo.image.imageUrl = dataUrl;
         touchCurrentPromotion();
         setDirty("하단 프로모션 통이미지 등록");
         renderPromotionSettings();
@@ -4164,6 +4537,7 @@
     window.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
       if ($("#copyMonthBackdrop").classList.contains("open")) closeCopyMonthModal();
+      if ($("#adImportBackdrop").classList.contains("open")) closeAdImport();
       if ($("#layoutPreviewBackdrop").classList.contains("open")) closeLayoutPreview();
       if ($("#historyDetailBackdrop").classList.contains("open")) closeHistoryDetail();
     });
@@ -4175,7 +4549,11 @@
     });
     window.addEventListener("pagehide", () => releaseLocks());
     // 다른 접속에서 저장·편집 잠금이 바뀌면 화면 반영(프로토타입 시뮬레이션)
+    // 광고센터 원본이 바뀌면(프로토타입: 콘솔 simulate) 공통 설정 적용 없이 연동 배너 목록·편집 화면에 자동 반영
+    const refreshLinkedBanners = () => { if (currentAdminView === "main") renderPromotionManager(); };
+    window.addEventListener("membership-adcenter-change", refreshLinkedBanners);
     window.addEventListener("storage", event => {
+      if (AdCenter && event.key === AdCenter.STORAGE_KEY) { refreshLinkedBanners(); return; }
       if (event.key === STORAGE_KEY && event.newValue) refreshFromStorage();
       else if (event.key === EDIT_LOCK_KEY) { renderStatus(); if (currentAdminView === "content") renderSections(); }
     });
