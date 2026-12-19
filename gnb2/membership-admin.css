@@ -1290,6 +1290,8 @@ a { color: inherit; }
 .promo-kind-chip.linked { color:var(--blue-700); background:var(--blue-100); }
 .promo-kind-chip.linked-edited { color:#6b3fb0; background:#efe8fb; }
 .promo-kind-chip.direct { color:var(--ink-500); background:#eef1f6; }
+.promo-date-cell { min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
+.promo-original-date { color:var(--blue-700); font-size:9px; font-weight:700; line-height:1.35; font-variant-numeric:tabular-nums; }
 .promo-source-state { display:inline-flex; align-items:center; font-size:9px; font-weight:800; white-space:nowrap; }
 .promo-source-state.active { color:var(--mint-600); }
 .promo-source-state.scheduled { color:var(--blue-700); }
