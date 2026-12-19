@@ -2044,7 +2044,7 @@
     });
   }
 
-  // 목록·이력에 쓰는 이름: 연동 배너는 현재 화면에 쓰는 제목(수정값 우선), 직접 등록은 프로모션명
+  // 목록·이력에 쓰는 이름: 연동 배너는 현재 화면에 쓰는 제목(수정값 우선), 직접 등록은 배너명
   function promoDisplayName(promo) {
     return promo.source ? (AdCenter.resolveBanner(promo).title || promo.label) : promo.label;
   }
@@ -2202,7 +2202,7 @@
     const timestamp = nowText();
     const promo = {
       id: `promotion-${Date.now()}`,
-      label: `새 하단 프로모션 ${promotions.length + 1}`,
+      label: `새 배너 ${promotions.length + 1}`,
       bannerType: "design",
       design: { badge: "", title: "", subtitle: "", ctaLabel: "바로가기", colorPreset: PromoStyles.defaultId },
       image: { imageUrl: "", ctaLabel: "바로가기", title: "", subtitle: "" },
@@ -2386,7 +2386,7 @@
     $("#promoNameField").hidden = linked;
     $(".promo-type-area").hidden = linked;
     setCopyValue("promoNameInput", promo.label);
-    $("#promoEditorLabel").textContent = (linked ? view.title : promo.label) || "이름 없는 프로모션";
+    $("#promoEditorLabel").textContent = (linked ? view.title : promo.label) || "이름 없는 배너";
     renderScheduleFields("promo", promo);
     $("#promoTypeDesign").checked = promo.bannerType === "design";
     $("#promoTypeImage").checked = promo.bannerType === "image";
@@ -4194,7 +4194,7 @@
       const promo = currentPromotion();
       if (!promo) return;
       const linkedPromo = Boolean(promo.source);
-      if (!linkedPromo && !String(promo.label || "").trim()) { toast("프로모션명을 입력해 주세요.", "error"); $("#promoNameInput").focus(); return; }
+      if (!linkedPromo && !String(promo.label || "").trim()) { toast("배너명을 입력해 주세요.", "error"); $("#promoNameInput").focus(); return; }
       if (linkedPromo && !AdCenter.resolveBanner(promo).title.trim()) { toast("제목을 입력해 주세요.", "error"); $("#promoLinkedTitle").focus(); return; }
       try {
         const normalizedUrl = normalizeLinkUrl($("#promoUrlInput").value, "프로모션 URL");
@@ -4300,9 +4300,9 @@
     bindCopyInput("heroTargetUrlInput", currentHeroBanner, "targetUrl", "히어로 배너 타겟 링크 수정", touchCurrentHeroBanner);
     const promoTarget = key => () => currentPromotion()?.[key] || {};
     const promoLiveUpdate = () => { touchCurrentPromotion(); renderPromotionLivePreview(); };
-    bindCopyInput("promoNameInput", () => currentPromotion() || {}, "label", "프로모션명 수정", () => {
+    bindCopyInput("promoNameInput", () => currentPromotion() || {}, "label", "배너명 수정", () => {
       touchCurrentPromotion();
-      $("#promoEditorLabel").textContent = currentPromotion()?.label || "이름 없는 프로모션";
+      $("#promoEditorLabel").textContent = currentPromotion()?.label || "이름 없는 배너";
     });
     bindCopyInput("promoBadgeInput", promoTarget("design"), "badge", "프로모션 배지 수정", promoLiveUpdate);
     bindCopyInput("promoTitleInput", promoTarget("design"), "title", "프로모션 메인 문구 수정", promoLiveUpdate);
