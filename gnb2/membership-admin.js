@@ -2140,7 +2140,7 @@
         <span class="hero-admin-date">${escapeHtml(String(promo.updatedAt || promo.createdAt || "-").slice(0, 10))}</span>
         <div class="hero-admin-actions"><button class="btn small" data-promo-preview="${escapeHtml(promo.id)}">미리보기</button><button class="btn small" data-promo-edit="${escapeHtml(promo.id)}">수정</button><button class="btn small danger" data-promo-remove="${escapeHtml(promo.id)}">삭제</button></div>
       </article>`;
-    }).join("") : '<div class="hero-admin-empty">등록된 하단 프로모션이 없습니다. [기획전 불러오기]로 쇼핑몰 추천 기획전을 불러오거나 [프로모션 직접 등록]으로 멤버십전용관 전용 배너를 등록해 주세요.</div>';
+    }).join("") : '<div class="hero-admin-empty">등록된 하단 프로모션이 없습니다. [기획전 불러오기]로 쇼핑몰 추천 기획전을 불러오거나 [+ 직접 등록]으로 멤버십전용관 전용 배너를 등록해 주세요.</div>';
 
     if (editorOpen) {
       $("#promoEditorTitle").textContent = promoEditorIsNew ? "하단 프로모션 등록" : "하단 프로모션 수정";
@@ -2219,7 +2219,7 @@
     activePromotionId = promo.id;
     setDirty(`하단 프로모션 ‘${promo.label}’ 추가`);
     openPromotionEditor(promo.id, true);
-    toast("새 하단 프로모션 등록 화면을 열었습니다.", "success");
+    toast("새 배너 직접 등록 화면을 열었습니다.", "success");
   }
 
   /*
